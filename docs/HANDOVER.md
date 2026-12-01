@@ -24,6 +24,13 @@ accident and so old fixes can be reused. Add an entry whenever a bug is fixed. N
 
 ## Fix log
 
+### 2026-12-01 (PC only: builds 2a9fc606 and 3f583bc5; web v250 unchanged)
+| What broke | Why | Fix | Keep it fixed |
+|---|---|---|---|
+| A PC guest got no sign of being hit online (owner's log: four host hits, nothing on screen) | `_reconcile` (webnet.gd) took the host's spin silently and threw away the replay's fx; the web's netReconcile shakes and plays the sound | When the host's state starts a spin: `_shake(0.6)` + the "hit" sound. No red flash (the web has none here; the owner asked to keep it level) | Any change to `_reconcile` keeps the spin check |
+| The PC's network log in a browser room: PC-to-PC headings ("lost packets", "lossPct jitter"), and fixes / KB out / KB in read 0 | `text()` only treated "relay" rows as a browser room, not "peer"; main passed `web.stats()` every frame and stats() resets its counters, but a row is written once a second | Rows saying "peer" or "relay" count as a browser room; `NetLog.tick` takes the WebNet node and calls stats() only when it writes a row | Never read stats() outside the row |
+| Online standings, results, "wins!/is out" banners and the spectator label showed the character's name, not the player's (owner) | The PC never kept a player's name on the kart (the web has k.netName); browser-room slots carried it but setup_cfg dropped it, and PC-to-PC prefs never sent it | `Kart.net_name` + `shown_name()`; setup_cfg reads the slot's "name"; a PC guest sends its name as `nm` inside the build dict of `_net_pref` (an older host ignores it, so the RPC is unchanged) and the host writes every slot's name in `_net_start` | `tests/net.tscn` now fails if a human kart has no name, and waits for the joiner's prefs before starting |
+
 ### 2026-11-18 (web v224 / PC, not released yet)
 - GARAGE IS A REAL WORKSHOP (81, web). The owner: the paint's sides were still flat ("lacking stuff to reflect"); "make high quality 3d
   models and make the garage look very realisitic". gStudioSet: the Garage track's scanned Blender models at real size (1 m = 2.7
