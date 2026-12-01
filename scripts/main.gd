@@ -4686,7 +4686,7 @@ func _process(dt: float) -> void:
 		time += dt
 	if NetLog.on:
 		NetLog.frame(state)
-		NetLog.tick(multiplayer.multiplayer_peer, net_peers, web.stats() if web.racing() else {})
+		NetLog.tick(multiplayer.multiplayer_peer, net_peers, web if web.racing() else null)
 	var al := 1.0 if (paused or state == "menu") else Engine.get_physics_interpolation_fraction()
 	if net_role == "client":
 		al = clampf((Time.get_ticks_msec() / 1000.0 - net_snap_at) / net_snap_dt, 0.0, 1.0)

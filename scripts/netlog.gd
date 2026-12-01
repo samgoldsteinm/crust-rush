@@ -111,13 +111,15 @@ static func _pstat(pp: ENetPacketPeer, s: int) -> float:
 
 
 ## once a second: one row of numbers
-static func tick(mp: MultiplayerPeer, peers: Array, web := {}) -> void:
+static func tick(mp: MultiplayerPeer, peers: Array, web_src: Object = null) -> void:
 	if not on:
 		return
 	var now := _now()
 	if now - last < 1000:
 		return
 	last = now
+	# a browser room's counters are read here, once a row (reading them resets them, so every frame would lose them)
+	var web: Dictionary = web_src.stats() if web_src != null else {}
 	var t := roundi((now - t0) / 1000.0)
 	var fps := roundi(fps_n * 1000.0 / maxf(1.0, float(now - fps_t)))
 	fps_n = 0
@@ -237,15 +239,20 @@ static func text(e: Dictionary) -> String:
 	var g := String(e.get("role", "")) == "guest"
 	var r: Array = e.get("rows", [])
 	var pl: Array = e.get("players", [])
+	# a browser room's rows say "relay" or "peer" (its own direct link); a PC-to-PC (ENet) room's say "direct"
 	var relay := false
+	var browser := false
 	for q in r:
-		if q is Array and (q as Array).size() > 2 and str(q[2]) == "relay":
-			relay = true
-			break
+		if q is Array and (q as Array).size() > 2 and str(q[2]) in ["relay", "peer"]:
+			browser = true
+			relay = relay or str(q[2]) == "relay"
+	var how := "PC, direct connection"
+	if browser:
+		how = "PC in a browser room, through the relay" if relay else "PC in a browser room, linked directly"
 	var h := "Crust Rush network log · %s · %s · %s · %s · %d s · %s\nplayers: %s\ndevice: %s\n" % [
 		String(e.get("when", "")).replace("T", " ").substr(0, 16), e.get("map", "?"), e.get("role", "?"), e.get("quality", "?"),
-		int(e.get("secs", 0)), "PC in a browser room, through the relay" if relay else "PC, direct connection", ", ".join(PackedStringArray(pl)), e.get("ua", "?")]
-	if g and relay:
+		int(e.get("secs", 0)), how, ", ".join(PackedStringArray(pl)), e.get("ua", "?")]
+	if g and browser:
 		var rt2 := _col(r, 3)
 		h += "round trip: median %d ms, worst %d ms · big position fixes %d · late snapshots %d · snapshots a second: median %d · fps avg %d\n" % [
 			_med(rt2), _mx(rt2), _sum(_col(r, 4)), _sum(_col(r, 7)), _med(_col(r, 6)), _av(_col(r, 1))]

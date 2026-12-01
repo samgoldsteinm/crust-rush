@@ -667,6 +667,7 @@ func _reconcile(S: Dictionary, ack: int) -> void:
 	var k: Kart = main.kart
 	var ox := k.x
 	var oy := k.y
+	var os := k.spin
 	_apply_full(k, S)
 	var keep: Array = []
 	for h in hist:
@@ -680,6 +681,10 @@ func _reconcile(S: Dictionary, ack: int) -> void:
 			main.race.spin_out(k, "meat", true)     # the world hit this side already showed: the host will find the same
 	main.race.fx.resize(nfx)
 	k.events.clear()
+	# the host says something got us: a shake and the hit sound, as the web does (web netReconcile)
+	if k.spin > 0.0 and os <= 0.0:
+		main._shake(0.6)
+		main.sfx.play("hit", 1.0)
 	var e := Vector2(ox - k.x, oy - k.y).length()
 	if e > 3.0:
 		fixes += 1
