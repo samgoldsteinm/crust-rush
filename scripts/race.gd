@@ -216,6 +216,7 @@ func setup_cfg(track: TrackData, roster: Dictionary, cfg: Dictionary, my_peer: i
 		var k := _make_kart(ri, s, pid != 0 and pid == my_peer, info)
 		k.peer = pid
 		k.human = pid != 0
+		k.net_name = String(sl.get("name", "")).strip_edges().substr(0, 14) if pid != 0 else ""
 		k.remote = pid != 0 and pid != my_peer
 		k.ai["auto"] = pid == 0
 		if pid != 0 and pid == my_peer:

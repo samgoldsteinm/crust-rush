@@ -3744,7 +3744,7 @@ func _drain_events() -> void:
 		elif t == "elim":
 			var ke: Kart = ed["k"]
 			if bool(ed["loud"]):
-				_show_center(("You\u2019re out" if ke == kart else ke.racer_name + " is out") + " \u00b7 " + _ordinal(int(ed["place"])), 2.2, "sm")
+				_show_center(("You\u2019re out" if ke == kart else ke.shown_name() + " is out") + " \u00b7 " + _ordinal(int(ed["place"])), 2.2, "sm")
 				sfx.play("hit", 0.8, 0.7)
 			if ke == kart:
 				kart.ai["auto"] = true
@@ -3757,7 +3757,7 @@ func _drain_events() -> void:
 					Ach.race_done(1, was_last, String(sel["cls"]), kart.ri, map_id, {})
 					_ach_toasts()
 			else:
-				_show_center(kw.racer_name + " wins!", 2.4, "md")
+				_show_center(kw.shown_name() + " wins!", 2.4, "md")
 			kart.ai["auto"] = true
 		elif t == "frozen":
 			if ed["k"] == kart:
@@ -3812,14 +3812,14 @@ func _drain_events() -> void:
 			var kx: Kart = ed["k"]
 			if kx == kart or clampf(1.0 - Vector3(float(ed["x"]), float(ed["h"]), float(ed["y"])).distance_to(cam.global_position) / 420.0, 0.0, 1.0) > 0.0:
 				sfx.play("hit", 0.8, 0.7)
-			_show_center(("Out! \u00b7 " + _ordinal(int(ed["place"]))) if kx == kart else kx.racer_name + " is out", 2.2 if kx == kart else 1.3, "sm")
+			_show_center(("Out! \u00b7 " + _ordinal(int(ed["place"]))) if kx == kart else kx.shown_name() + " is out", 2.2 if kx == kart else 1.3, "sm")
 		elif t == "bb_watch":
 			_bb_watch()
 		elif t == "bb_skip":
 			_show_center("Finishing the round...", 1.4, "sm")
 		elif t == "bb_end":
 			# the round is over (web bbFinish)
-			_show_center("Time!" if bool(ed["time"]) else ("Last one standing!" if ed["first"] == kart else (ed["first"] as Kart).racer_name + " wins!"), 2.4, "md")
+			_show_center("Time!" if bool(ed["time"]) else ("Last one standing!" if ed["first"] == kart else (ed["first"] as Kart).shown_name() + " wins!"), 2.4, "md")
 			sfx.play("finish")
 			bb_fin = 0.7 if bool(ed["fast"]) else 2.4
 		# ---- Sandbox (scripts/sandbox.gd): a coin taken (web sbTick)
@@ -4075,7 +4075,7 @@ func _net_names() -> Array:
 	if race != null:
 		for k in race.karts:
 			if k.peer != 0:
-				out.append(k.racer_name + (" (me)" if k == kart else ""))
+				out.append(k.shown_name() + (" (me)" if k == kart else ""))
 	return out
 
 
@@ -4218,7 +4218,7 @@ func _result_row(place: int, k: Kart, right: String, add: String) -> Control:
 	sw.custom_minimum_size = Vector2(menu.z(12), menu.z(12))
 	sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(sw)
-	var nm := menu.label(k.racer_name + ((("  (P1)" if k == kart else "  (P2)") if split_live and me else ("  (you)" if me else ""))), menu.f_bold, 15.0, Color("#fff4dc"))
+	var nm := menu.label(k.shown_name() + ((("  (P1)" if k == kart else "  (P2)") if split_live and me else ("  (you)" if me else ""))), menu.f_bold, 15.0, Color("#fff4dc"))
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(nm)
 	if add != "":
@@ -6483,7 +6483,10 @@ func _on_peer_out(id: int) -> void:
 func _on_connected() -> void:
 	net_ready = true
 	# tell the host which driver and kart we picked
-	_net_pref.rpc_id(1, int(sel["ri"]), _my_build())
+	# (our name rides in the build: an older host ignores it, so the call stays the same)
+	var pb: Dictionary = _my_build().duplicate()
+	pb["nm"] = _web_name()
+	_net_pref.rpc_id(1, int(sel["ri"]), pb)
 	if state == "menu":
 		_menu_refresh("Connected. Waiting for the host to start the race.")
 
@@ -6511,6 +6514,13 @@ func _net_start() -> void:
 	var pri := int(sel["ri"])
 	var cfg := Race.new().make_cfg(roster, pri, peers, int(randi() & 0x7fffffff) + 1, String(sel["cls"]), _my_build(), net_prefs)
 	Race.trim_cpus(cfg, _cpu_count())
+	# every player's own name goes with the race, so the standings and results show it (web k.netName)
+	for sl in cfg["slots"]:
+		var pid := int((sl as Dictionary)["peer"])
+		if pid == 1:
+			sl["name"] = _web_name()
+		elif pid != 0:
+			sl["name"] = String((net_prefs.get(pid, {}) as Dictionary).get("nm", ""))
 	cfg["ni"] = all_items_off()   # (web v209: a race without items is the host's choice)
 	cfg["map"] = map_id
 	if String(sel.get("mode", "")) == "lss" and gp.is_empty():
@@ -6742,7 +6752,7 @@ func _spec_label() -> void:
 		return
 	var pl: int = race.standings().find(k) + 1
 	(spec_lab[0] as Label).text = String(SPEC_MODES[spec_mode]).to_upper()
-	(spec_lab[1] as Label).text = k.racer_name + ("" if (k.peer != 0 or k.remote or k.web) else " (CPU)")
+	(spec_lab[1] as Label).text = k.shown_name() + ("" if (k.peer != 0 or k.remote or k.web) else " (CPU)")
 	var info := "%s place · " % _ordinal(pl)
 	if race.mode == "bb":
 		info = race.bb.spec_info(k)   # balloons and points, not a lap (web bbSpecInfo)
@@ -6986,7 +6996,8 @@ func _net_pref(ri: int, build: Dictionary) -> void:
 			b[key] = clampi(int(build[key]), 0, 255)
 	if build.has("t") and typeof(build["t"]) == TYPE_STRING and String(build["t"]).length() < 40:
 		b["t"] = String(build["t"])
-	net_prefs[multiplayer.get_remote_sender_id()] = {"ri": clampi(ri, 0, 7), "build": b if b.size() >= 4 else {}}
+	var nm := String(build["nm"]).strip_edges().substr(0, 14) if build.has("nm") and typeof(build["nm"]) == TYPE_STRING else ""
+	net_prefs[multiplayer.get_remote_sender_id()] = {"ri": clampi(ri, 0, 7), "build": b if b.size() >= 4 else {}, "nm": nm}
 
 
 @rpc("any_peer", "call_remote", "reliable")

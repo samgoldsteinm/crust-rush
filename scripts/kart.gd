@@ -74,6 +74,14 @@ var est := false
 # who drives it
 var ri := 0               # racer (character) index
 var racer_name := ""
+var net_name := ""        # an online player's own name (web k.netName); shown in place of the character's
+
+
+## the name to show for this kart: an online player's own, otherwise the character's (web k.netName||k.r.name)
+func shown_name() -> String:
+	return net_name if net_name != "" else racer_name
+
+
 var is_player := false
 var human := false        # read the stick itself (web isHuman); computer drivers get extra steering
 var sm_wgt := 1.0
