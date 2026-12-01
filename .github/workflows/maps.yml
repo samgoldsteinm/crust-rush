@@ -2,7 +2,7 @@
 # and its garage (every body, wheel set, glider and driver) on one more, and attaches them to the "maps"
 # release. The PC build downloads them from there, so the big model files never go into git. Run it by hand
 # after the web game's tracks or karts change.
-# (Last run for: web v250, PC: Online: a hit the host reports now shakes and sounds on a guest's screen; the network log's browser-room rows and counts are right.)
+# (Last run for: web v250, Online: the standings, results and banners show each player's own name, not their character's.)
 name: Export tracks
 
 on:
