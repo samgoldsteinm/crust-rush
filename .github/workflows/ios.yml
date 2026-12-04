@@ -101,7 +101,8 @@ jobs:
             sed -i '' "s/^application\/app_store_team_id=.*/application\/app_store_team_id=\"$APPLE_TEAM_ID\"/" export_presets.cfg
           fi
           mkdir -p build/ios
-          ./Godot.app/Contents/MacOS/Godot --headless --path . --export-release "iOS" build/ios/CrustRush.ipa 2>&1 | tail -40
+          ./Godot.app/Contents/MacOS/Godot --headless --path . --export-release "iOS" build/ios/CrustRush.ipa 2>&1 | tee export.log | tail -40
+          echo "--- shader baking:"; grep -iE 'bak|shader' export.log | head -20 || echo "(no shader-baking lines)"
           ls -la build/ios
 
       - name: Put the tracks in the app, number the build, and fill in the App Store details
