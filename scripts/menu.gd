@@ -1100,7 +1100,7 @@ func _home() -> Control:
 		col.add_child(mp)
 	default_focus = cta
 	# which build this is, small in the corner, so an old copy is easy to spot
-	var bi := build_info()
+	var bi := "" if OS.has_feature("mobile") else build_info()   # (not on the phone: TestFlight shows the build)
 	if bi != "":
 		var stamp := label(bi, f_med, 10.0, Color(1, 0.957, 0.863, 0.35))
 		stamp.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
