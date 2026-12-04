@@ -25,6 +25,10 @@ window/handheld/orientation=4
 window/vsync/vsync_mode=1
 window/size/mode=2
 
+[gui]
+
+common/default_scroll_deadzone=32
+
 [input_devices]
 
 pointing/emulate_touch_from_mouse=true

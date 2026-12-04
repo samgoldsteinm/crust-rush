@@ -18,10 +18,54 @@ var _since_click := 99.0
 var _edge := 0.0           # what is left over of an edge scroll, in pixels
 var pos := Vector2(-1, -1) # where the pointer is (kept here: the last place it was put, or the real mouse moved it to)
 const DEAD := 0.16
+# a phone has no mouse pointer of its own to move, so the arrow is drawn here (the web's #padCur: a white arrow, dark edge, soft
+# shadow, 30 CSS pixels). On a PC the system's own pointer is the cursor.
+var _layer: CanvasLayer = null
+var _arrow: Control = null
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if OS.has_feature("mobile") or OS.get_environment("CR_PHONE_MENU") == "1":
+		_layer = CanvasLayer.new()
+		_layer.layer = 128
+		add_child(_layer)
+		_arrow = _Arrow.new()
+		_arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_arrow.visible = false
+		_layer.add_child(_arrow)
+
+
+class _Arrow extends Control:
+	const PTS := [Vector2(3, 2), Vector2(3, 23), Vector2(8.8, 17.8), Vector2(13, 27), Vector2(16.8, 25.3), Vector2(12.6, 16.2), Vector2(20.5, 16.2)]
+	var k := 1.0
+	func _draw() -> void:
+		var shape := PackedVector2Array()
+		for p in PTS:
+			shape.append((p - Vector2(3, 2)) * k)
+		var sh := PackedVector2Array()
+		for p in shape:
+			sh.append(p + Vector2(0, 2.0 * k))
+		draw_colored_polygon(sh, Color(0, 0, 0, 0.45))
+		draw_colored_polygon(shape, Color.WHITE)
+		var ring := shape.duplicate()
+		ring.append(shape[0])
+		draw_polyline(ring, Color("#1b0f0b"), 2.2 * k, true)
+
+
+## where the drawn arrow is and whether it shows: out while the controller drives a menu, gone at a touch
+func _show_arrow() -> void:
+	if _arrow == null:
+		return
+	var on := _pad and ui_up() and pos.x >= 0.0
+	_arrow.visible = on
+	if on:
+		var m = main.get("menu") if main != null else null
+		var k := float(m.get("Z")) if m != null and m.get("Z") != null else 1.0
+		if absf((_arrow as _Arrow).k - k) > 0.001:
+			(_arrow as _Arrow).k = k
+			_arrow.queue_redraw()
+		_arrow.position = pos
 
 
 func ui_up() -> bool:
@@ -38,6 +82,10 @@ func ui_up() -> bool:
 
 
 func _input(ev: InputEvent) -> void:
+	if ev is InputEventScreenTouch or ev is InputEventScreenDrag:
+		_pad = false          # a finger on the screen: the arrow goes away until the controller is used again
+		_show_arrow()
+		return
 	if ev is InputEventMouseMotion:
 		pos = (ev as InputEventMouseMotion).position
 		return
@@ -87,6 +135,7 @@ func _button(down: bool) -> void:
 
 func _process(dt: float) -> void:
 	_since_click += dt
+	_show_arrow()
 	if not ui_up():
 		return
 	var vp := get_viewport()

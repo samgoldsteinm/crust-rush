@@ -267,6 +267,8 @@ func _fit_z(scr: String) -> bool:
 	if ws.x < 2.0 or ws.y < 2.0:
 		return false
 	var dpr := clampf(DisplayServer.screen_get_dpi() / 96.0, 1.0, 3.0)
+	if OS.get_environment("CR_DPR") != "":   # (the phone-menu screenshots on a PC: a phone's pixel density)
+		dpr = float(OS.get_environment("CR_DPR"))
 	var cw := ws.x / dpr
 	var ch := ws.y / dpr
 	var wz := 1.0
@@ -895,14 +897,33 @@ func _screen_root(maxw := 0.0) -> MarginContainer:
 	var side := float(zi(14))
 	if maxw > 0.0:
 		side = maxf(side, (get_viewport_rect().size.x - z(maxw)) * 0.5)
-	m.add_theme_constant_override("margin_left", int(side))
-	m.add_theme_constant_override("margin_right", int(side))
+	var l := side
+	var r := side
+	var b := float(zi(10))
+	# a phone: keep clear of the notch, the rounded corners and the home bar (the screen's safe area)
+	if OS.has_feature("mobile"):
+		var ws := Vector2(DisplayServer.window_get_size())
+		var sa := DisplayServer.get_display_safe_area()
+		if ws.x > 0.0 and sa.size.x > 0:
+			var k := get_viewport_rect().size.x / ws.x
+			l = maxf(l, sa.position.x * k)
+			r = maxf(r, (ws.x - sa.end.x) * k)
+			b = maxf(b, (ws.y - sa.end.y) * k)
+	m.add_theme_constant_override("margin_left", int(l))
+	m.add_theme_constant_override("margin_right", int(r))
 	m.add_theme_constant_override("margin_top", zi(12))
-	m.add_theme_constant_override("margin_bottom", zi(10))
+	m.add_theme_constant_override("margin_bottom", int(b))
 	return m
 
 
+## the phone's home screen: everything on one screen, no scrolling (a phone held sideways is short). CR_PHONE_MENU=1
+## shows it on a PC, for the screenshots.
+static func phone_menu() -> bool:
+	return OS.has_feature("mobile") or OS.get_environment("CR_PHONE_MENU") == "1"
+
+
 func _home() -> Control:
+	var compact := phone_menu()
 	var root := _screen_root(1240.0)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", zi(36))
@@ -914,9 +935,10 @@ func _home() -> Control:
 	brand.size_flags_stretch_ratio = 1.1
 	brand.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_child(brand)
-	brand.add_child(logo("CRUST RUSH", minf(clampf(_css.x * 0.064, 34.0, 96.0), _css.y * 0.17), true))   # (pc108) the web's size
+	brand.add_child(logo("CRUST RUSH", minf(clampf(_css.x * 0.064, 34.0, 96.0), _css.y * (0.11 if compact else 0.17)), true))   # (pc108) the web's size
 	var tag := para("Kart racing on giant pizzas. Pick a mode, choose your driver, build your ride and drift your way to the trophy.", 15.0, MUTED, 340.0)
 	tag.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	tag.visible = not compact
 	brand.add_child(tag)
 	var tips := button("Best setup for your device", "pill", 14.0, Vector4(14, 9, 14, 9))
 	tips.icon = icon_tex("tips")
@@ -927,17 +949,29 @@ func _home() -> Control:
 	tips.pressed.connect(func(): show_modal("tips"))
 	brand.add_child(tips)
 	# the panel
-	var pnl := panel(glass(20.0, Vector4(18, 18, 18, 18)))
+	var pp := 12.0 if compact else 18.0
+	var pnl := panel(glass(20.0, Vector4(pp, pp, pp, pp)))
 	(pnl.get_theme_stylebox("panel") as CssBox).colors = PackedColorArray([Color(1, 0.957, 0.863, 0.07), Color(1, 0.957, 0.863, 0.02)])
 	pnl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pnl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(pnl)
-	var col := vbox(14)
+	var col := vbox(10 if compact else 14)
 	pnl.add_child(col)
-	var s1 := vbox(8)
+	# (phone) the settings after Mode sit two to a row
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", zi(12))
+	grid.add_theme_constant_override("v_separation", zi(10))
+	var put := func(c: Control):
+		if compact:
+			c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			grid.add_child(c)
+		else:
+			col.add_child(c)
+	var s1 := vbox(6 if compact else 8)
 	s1.add_child(section_label("Mode"))
 	var mode_note := para(MODE_NOTE.get(mode, ""), 13.0, MUTED, 300.0)
-	mode_note.visible = MODE_NOTE.has(mode)
+	mode_note.visible = MODE_NOTE.has(mode) and not compact
 	# Balloon Battle is offered when its arena is in the maps folder, and Sandbox when at least one map in the folder was exported as a place
 	# (web v208, patch 45 and 46: both are on line now, in a friends' room too)
 	var modes: Array = MODES.filter(func(m): return (m[0] != "bb" or _arena() != "") and (m[0] != "sb" or _sb_first() != ""))
@@ -952,28 +986,33 @@ func _home() -> Control:
 		if k == "sb" and not (_map(map_id).get("sb") is Dictionary) and _sb_first() != "":
 			map_id = _sb_first()
 		mode_note.text = MODE_NOTE.get(k, "")
-		mode_note.visible = MODE_NOTE.has(k)
-		setting_changed.emit("mode", k), (15.0 if modes.size() < 4 else 14.0) if modes.size() < 5 else 12.0, 10.0))
+		mode_note.visible = MODE_NOTE.has(k) and not compact
+		setting_changed.emit("mode", k), (15.0 if modes.size() < 4 else 14.0) if modes.size() < 5 else 12.0, 7.0 if compact else 10.0))
 	s1.add_child(mode_note)
 	col.add_child(s1)
-	var s2 := vbox(8)
+	if compact:
+		col.add_child(grid)
+	var sp := 6 if compact else 8
+	var py := 7.0 if compact else 10.0
+	var s2 := vbox(sp)
 	s2.add_child(section_label("Speed class"))
 	var cls_note := para(CLS_NOTE.get(cls, ""), 13.0, MUTED, 300.0)
 	s2.add_child(seg("cls", CLASSES, cls, func(k):
 		cls = k
 		cls_note.text = CLS_NOTE.get(k, "")
-		setting_changed.emit("cls", k), 14.0, 10.0))
+		setting_changed.emit("cls", k), 14.0, py))
 	s2.add_child(cls_note)
-	col.add_child(s2)
+	cls_note.visible = not compact
+	put.call(s2)
 	# how many computer racers (web v200 #cpuSeg): none for practice, one for a one-on-one, up to seven
-	var s3 := vbox(8)
+	var s3 := vbox(sp)
 	s3.add_child(section_label("Computer racers"))
 	var row3 := hbox(8)
-	var minus := button("−", "ghost", 20.0, Vector4(14, 8, 14, 8))
+	var minus := button("−", "ghost", 20.0, Vector4(14, 5, 14, 5) if compact else Vector4(14, 8, 14, 8))
 	var val := label(str(cpus), f_disp, 22.0, CREAM)
 	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var plus := button("+", "ghost", 20.0, Vector4(14, 8, 14, 8))
+	var plus := button("+", "ghost", 20.0, Vector4(14, 5, 14, 5) if compact else Vector4(14, 8, 14, 8))
 	var cpu_note := para("", 13.0, MUTED, 300.0)
 	var upd := func():
 		val.text = str(cpus)
@@ -992,10 +1031,11 @@ func _home() -> Control:
 	row3.add_child(plus)
 	s3.add_child(row3)
 	s3.add_child(cpu_note)
-	col.add_child(s3)
+	cpu_note.visible = not compact
+	put.call(s3)
 	# two players on one screen (pc120): off line, in a race, a Grand Prix or a battle
 	if net == "" and not shop and (mode == "gp" or mode == "single" or mode == "bb"):
-		var s5 := vbox(8)
+		var s5 := vbox(sp)
 		s5.add_child(section_label("Players"))
 		var pl_note := para("", 13.0, MUTED, 300.0)
 		var pl_upd := func():
@@ -1004,14 +1044,15 @@ func _home() -> Control:
 		s5.add_child(seg("players", [["1", "1 player"], ["2", "2 players"]], str(players), func(k):
 			players = int(k)
 			pl_upd.call()
-			setting_changed.emit("players", players), 14.0, 10.0))
+			setting_changed.emit("players", players), 14.0, py))
 		pl_upd.call()
 		s5.add_child(pl_note)
-		col.add_child(s5)
+		pl_note.visible = not compact
+		put.call(s5)
 	# Items On / Off (web v209 #itmSeg): Off is every item switched off in Settings > Items, so no item boxes; never in Last Slice,
 	# Balloon Battle or Sandbox. In a friends' room the host's choice is everyone's.
 	if mode != "lss" and mode != "bb" and mode != "sb":
-		var s4 := vbox(8)
+		var s4 := vbox(sp)
 		s4.add_child(section_label("Items"))
 		var itm_note := para("", 13.0, MUTED, 300.0)
 		var itm_upd := func():
@@ -1019,13 +1060,17 @@ func _home() -> Control:
 		s4.add_child(seg("items", [["on", "On"], ["off", "Off"]], "off" if no_items else "on", func(k):
 			no_items = k == "off"
 			itm_upd.call()
-			setting_changed.emit("items", not no_items), 14.0, 10.0))
+			setting_changed.emit("items", not no_items), 14.0, py))
 		itm_upd.call()
 		s4.add_child(itm_note)
-		col.add_child(s4)
+		itm_note.visible = not compact
+		put.call(s4)
 	var tools := hbox(8)
 	for t in [["how", "How to play"], ["rec", "Records"], ["ach", "Awards"], ["set", "Settings"]]:
-		var b := button(String(t[1]), "icon", 14.0, Vector4(10, 10, 10, 10))
+		var b := button("" if compact else String(t[1]), "icon", 14.0, Vector4(10, 8, 10, 8) if compact else Vector4(10, 10, 10, 10))
+		b.tooltip_text = String(t[1])
+		if compact:
+			b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.icon = icon_tex(String(t[0]))
 		b.add_theme_constant_override("icon_max_width", zi(20))
 		b.add_theme_constant_override("h_separation", zi(8))
@@ -1033,13 +1078,26 @@ func _home() -> Control:
 		var key: String = t[0]
 		b.pressed.connect(func(): show_modal(key))
 		tools.add_child(b)
-	col.add_child(tools)
-	var cta := button("CHOOSE DRIVER  ›", "cta", 22.0, Vector4(16, 16, 16, 16))
+	var dest := brand if compact else col
+	var cta := button("CHOOSE DRIVER  ›", "cta", 22.0, Vector4(16, 12, 16, 12) if compact else Vector4(16, 16, 16, 16))
 	cta.pressed.connect(func(): open("driver"))
-	col.add_child(cta)
-	var mp := button("Play with friends", "ghost", 15.0, Vector4(16, 12, 16, 12))
+	var mp := button("Play with friends", "ghost", 15.0, Vector4(16, 9, 16, 9) if compact else Vector4(16, 12, 16, 12))
 	mp.pressed.connect(func(): show_modal("mp"))
-	col.add_child(mp)
+	if compact:
+		# under the logo: the big button, friends, then the four tools as icons with the setup tips
+		tips.get_parent().remove_child(tips)
+		dest.add_child(cta)
+		dest.add_child(mp)
+		tips.text = ""
+		tips.tooltip_text = "Best setup for your device"
+		tips.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tips.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tools.add_child(tips)
+		dest.add_child(tools)
+	else:
+		col.add_child(tools)
+		col.add_child(cta)
+		col.add_child(mp)
 	default_focus = cta
 	# which build this is, small in the corner, so an old copy is easy to spot
 	var bi := build_info()
