@@ -163,6 +163,98 @@ func stop() -> void:
 	_stop = true
 
 
+## Check every map (the owner, 2026-12-04: "Yes to the graphics test"): the setting the test picked, driven for a few seconds on
+## every race track, so a track that falls short of the screen's rate shows up (and gets lighter scenery, not a lower setting
+## for every track). A separate button, so the phone can cool down after the test first.
+const MAP_MEASURE := 6.0
+func run_maps() -> void:
+	if running:
+		return
+	running = true
+	_stop = false
+	var map0: String = main.map_id
+	var rid: RID = get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(rid, true)
+	_overlay()
+	var hz := DisplayServer.screen_get_refresh_rate()
+	var goal := minf(hz, float(main.fps_cap)) if int(main.fps_cap) > 0 else hz
+	var ids: Array = []
+	for m in main.maps:
+		if not bool(m.get("battle", false)):
+			ids.append(m)
+	var rows: Array = []
+	var t0 := Time.get_ticks_msec()
+	for i in ids.size():
+		if _stop:
+			break
+		var m: Dictionary = ids[i]
+		_say("Checking maps  %d of %d  ·  %s" % [i + 1, ids.size(), String(m["name"])])
+		await main._with_loading("Checking every map…", String(m["id"]))
+		if not main.load_map(String(m["id"])):
+			continue
+		main.loading.visible = false
+		main._start_race({})
+		main.state = "race"
+		main.race.state = "race"
+		main.hud_race.visible = true
+		main._apply_res()
+		main._apply_quality()
+		Engine.max_fps = 0
+		await get_tree().create_timer(SETTLE, true, false, true).timeout
+		if _stop:
+			break
+		_ms.clear()
+		_gpu.clear()
+		_cpu.clear()
+		_measuring = true
+		await get_tree().create_timer(MAP_MEASURE, true, false, true).timeout
+		_measuring = false
+		var r := _summary(_ms, _gpu, _cpu)
+		r["label"] = String(m["name"])
+		r["id"] = String(m["id"])
+		r["draw_calls"] = Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+		r["primitives"] = Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+		r["short"] = float(r["fps_avg"]) < goal * 0.92 or float(r["fps_low5"]) < goal * 0.75
+		rows.append(r)
+	RenderingServer.viewport_set_measure_render_time(rid, false)
+	_measuring = false
+	if _layer != null:
+		_layer.queue_free()
+		_layer = null
+	main._apply_display()
+	_goal = goal
+	last = _map_report(rows, _stop or rows.size() < ids.size(), (Time.get_ticks_msec() - t0) / 1000.0)
+	running = false
+	if map0 != "" and main.map_id != map0:
+		main.load_map(map0)
+	main._to_menu("")
+	main.menu.visible = true
+	main.menu.show_modal("gfx")
+
+
+func _map_report(rows: Array, stopped: bool, secs: float) -> Dictionary:
+	var when := Time.get_datetime_string_from_system(false, true)
+	var setup := "%s · %d%%" % [["Fast", "Balanced", "Ultra"][clampi(int(main.quality), 0, 2)], int(round(main.res_scale * 100.0))]
+	var lines := PackedStringArray()
+	lines.append("CRUST RUSH MAP CHECK")
+	lines.append("%s · %s · %s · goal %d fps · %.0f s%s" % [when, Menu.build_info(), setup, int(_goal), secs, " · STOPPED EARLY" if stopped else ""])
+	lines.append("Device: %s · %s · screen %d Hz" % [OS.get_model_name(), OS.get_name() + " " + OS.get_version(), int(DisplayServer.screen_get_refresh_rate())])
+	lines.append("")
+	lines.append("%-22s %6s %6s %7s %7s %6s %10s" % ["Map", "fps", "5%low", "ms p50", "ms p95", "draws", "triangles"])
+	var short := 0
+	for r in rows:
+		lines.append("%-22s %6.1f %6.1f %7.2f %7.2f %6d %10d%s" % [String(r["label"]), r["fps_avg"], r["fps_low5"], r["ms_p50"], r["ms_p95"], int(r["draw_calls"]), int(r["primitives"]), "   <- short of the goal" if r["short"] else ""])
+		short += 1 if r["short"] else 0
+	lines.append("")
+	lines.append("%d of %d maps fall short of %d fps." % [short, rows.size(), int(_goal)] if short > 0 else "Every map holds about %d fps." % int(_goal))
+	lines.append("")
+	lines.append("--- data (for Claude) ---")
+	lines.append(JSON.stringify({"kind": "maps", "when": when, "setup": setup, "goal": _goal, "seconds": secs, "stopped": stopped, "model": OS.get_model_name(), "rows": rows}, "  "))
+	var text := "\n".join(lines)
+	var file := _save(text, when, "crust-rush-map-check")
+	return {"kind": "maps", "text": text, "file": file, "pick": -1, "rows": rows, "stopped": stopped, "setup": setup, "short": short}
+
+
 static func _pct(a: Array, p: float) -> float:
 	if a.is_empty():
 		return 0.0
@@ -250,12 +342,12 @@ func _report(rows: Array, pick: int, stopped: bool, map0: String, secs: float) -
 	lines.append("--- data (for Claude) ---")
 	lines.append(JSON.stringify(data, "  "))
 	var text := "\n".join(lines)
-	var file := _save(text, when)
+	var file := _save(text, when, "crust-rush-graphics-test")
 	return {"text": text, "file": file, "pick": pick, "rows": rows, "stopped": stopped}
 
 
 ## the results file: in the app's Documents folder, which the Files app shows (On My iPhone > Crust Rush); CR_GFX_DIR for the tests
-func _save(text: String, when: String) -> String:
+func _save(text: String, when: String, prefix: String) -> String:
 	var dir := OS.get_environment("CR_GFX_DIR")
 	if dir == "":
 		dir = OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS) if OS.has_feature("mobile") else ""
@@ -263,7 +355,7 @@ func _save(text: String, when: String) -> String:
 		dir = OS.get_user_data_dir()
 	DirAccess.make_dir_recursive_absolute(dir)
 	var stamp := when.replace("-", "").replace(":", "").replace(" ", "-").left(13)
-	var path := dir.path_join("crust-rush-graphics-test-%s.txt" % stamp)
+	var path := dir.path_join("%s-%s.txt" % [prefix, stamp])
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return ""
@@ -312,7 +404,13 @@ func settings_row() -> Control:
 	var b: Button = M.button("Run test", "cta", 14.0, Vector4(16, 8, 16, 8))
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.pressed.connect(run)
-	cr.add_child(b)
+	var bx: VBoxContainer = M.vbox(6)
+	bx.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bx.add_child(b)
+	var bm: Button = M.button("Check every map", "ghost", 13.0, Vector4(12, 6, 12, 6))
+	bm.pressed.connect(run_maps)
+	bx.add_child(bm)
+	cr.add_child(bx)
 	return cr
 
 
@@ -325,6 +423,8 @@ func results_panel() -> Control:
 		return v
 	var rows: Array = last["rows"]
 	var pick := int(last["pick"])
+	if String(last.get("kind", "")) == "maps":
+		return _maps_panel(v)
 	var head := "Stopped before the end: your settings are as they were." if pick < 0 else ("Your phone runs best on %s. That is set now; change anything in Settings > Graphics." % String(rows[pick]["label"]))
 	v.add_child(M.para(head, 15.0, Color("#fff4dc"), 600.0))
 	var g := GridContainer.new()
@@ -357,5 +457,63 @@ func results_panel() -> Control:
 		M.close_modal()
 		run())
 	row.add_child(again)
+	if pick >= 0:
+		row.add_child(_maps_button())
+	v.add_child(row)
+	if pick >= 0:
+		v.add_child(M.para("Check every map drives a few seconds on each track at this setting (a few minutes). Let the phone cool for a minute first.", 13.0, Color("#c2a58c"), 600.0))
+	return v
+
+
+func _maps_button() -> Button:
+	var M = main.menu
+	var b: Button = M.button("Check every map", "cta", 15.0, Vector4(16, 10, 16, 10))
+	b.pressed.connect(func():
+		M.close_modal()
+		run_maps())
+	return b
+
+
+func _maps_panel(v: VBoxContainer) -> Control:
+	var M = main.menu
+	var rows: Array = last["rows"]
+	var short := int(last.get("short", 0))
+	var head := ("Every map holds about %d fps on %s." % [int(_goal), String(last["setup"])]) if short == 0 else ("%d of %d maps fall short of %d fps on %s (in red)." % [short, rows.size(), int(_goal), String(last["setup"])])
+	if bool(last["stopped"]):
+		head = "Stopped before the end. " + head
+	v.add_child(M.para(head, 15.0, Color("#fff4dc"), 600.0))
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(0, M.z(190))
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var g := GridContainer.new()
+	g.columns = 4
+	g.add_theme_constant_override("h_separation", M.zi(18))
+	g.add_theme_constant_override("v_separation", M.zi(4))
+	for t in ["Map", "Frame rate", "Slowest 5%", "Middle frame"]:
+		g.add_child(M.label(t.to_upper(), M.f_bold, 11.0, Color("#c2a58c")))
+	for r in rows:
+		var col := Color("#ff7a6b") if r["short"] else Color("#fff4dc")
+		g.add_child(M.label(String(r["label"]), M.f_semi, 14.0, col))
+		g.add_child(M.label("%d fps" % int(round(float(r["fps_avg"]))), M.f_semi, 14.0, col))
+		g.add_child(M.label("%d fps" % int(round(float(r["fps_low5"]))), M.f_semi, 14.0, col))
+		g.add_child(M.label("%.1f ms" % float(r["ms_p50"]), M.f_semi, 14.0, col))
+	sc.add_child(g)
+	v.add_child(sc)
+	var where := "Results saved: Files app > On My iPhone > Crust Rush > " + String(last["file"]).get_file() if String(last["file"]) != "" else "The results file could not be saved; use Copy results."
+	if not OS.has_feature("mobile") and String(last["file"]) != "":
+		where = "Results saved: " + String(last["file"])
+	v.add_child(M.para(where + " Send it to Claude to fix the slow maps.", 13.0, Color("#c2a58c"), 600.0))
+	var row: HBoxContainer = M.hbox(10)
+	var cp: Button = M.button("Copy results", "ghost", 15.0, Vector4(16, 10, 16, 10))
+	cp.pressed.connect(func():
+		DisplayServer.clipboard_set(String(last["text"]))
+		cp.text = "Copied")
+	row.add_child(cp)
+	var again: Button = M.button("Test graphics again", "ghost", 15.0, Vector4(16, 10, 16, 10))
+	again.pressed.connect(func():
+		M.close_modal()
+		run())
+	row.add_child(again)
+	row.add_child(_maps_button())
 	v.add_child(row)
 	return v
