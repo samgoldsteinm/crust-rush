@@ -164,10 +164,39 @@ static func pad_menu_actions() -> void:
 			InputMap.action_add_event(pair[0], jb)
 
 
+## how much a phone can draw (0 older, 1 middling, 2 recent), for its first graphics settings; the player can change them all in
+## Settings. From the model ("iPhone18,2": its family number) and its memory: 2 is an A17 Pro or newer with 8 GB (iPhone 15 Pro
+## and later), 1 an A15 or A16 (iPhone 13 and 14 families), 0 anything older (down to the iPhone 8 that iOS 16 still runs on).
+static func phone_tier() -> int:
+	var model := OS.get_model_name()
+	var fam := 0
+	if model.begins_with("iPhone"):
+		fam = int(model.trim_prefix("iPhone").get_slice(",", 0))
+	var gb := float(OS.get_memory_info().get("physical", 0)) / 1073741824.0
+	if fam >= 16 and gb >= 7.0:
+		return 2
+	if fam >= 14 and gb >= 3.5:
+		return 1
+	if fam == 0 and gb >= 7.0:     # (not an iPhone: an iPad or an Android phone, by its memory)
+		return 2 if gb >= 11.0 else 1
+	return 0
+
+
+## a phone's first graphics settings for its tier: [quality, resolution, frame cap]
+static func phone_defaults() -> Array:
+	match phone_tier():
+		2:
+			return [1, 0.85, 120]    # shadows and glow, 85%, the ProMotion screen's full 120 Hz
+		1:
+			return [1, 0.75, 60]
+		_:
+			return [0, 0.67, 60]     # as before: no shadows, 67%, 60
+
+
 func _ready() -> void:
 	pad_menu_actions()
 	is_phone = OS.has_feature("mobile") or DisplayServer.is_touchscreen_available() and OS.get_name() in ["iOS", "Android"]
-	quality = 0 if is_phone else 2
+	quality = int(phone_defaults()[0]) if is_phone else 2
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	if auto_drive or skip_menu:
 		Sandbox.no_save = true   # (the tests: nothing is read from or written to the player's Sandbox save)
@@ -2502,8 +2531,9 @@ func _build_hud() -> void:
 
 func _apply_display() -> void:
 	if not settings_loaded:
-		fps_cap = 120 if is_phone else 0   # (a phone: its ProMotion screen's full 120 Hz)
-		res_scale = 0.67 if is_phone else 1.0
+		var pd := phone_defaults()
+		fps_cap = int(pd[2]) if is_phone else 0
+		res_scale = float(pd[1]) if is_phone else 1.0
 	_apply_fps()
 	_apply_res()
 	var vp := get_viewport()
@@ -6324,7 +6354,7 @@ func _save_settings() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("gfx", "quality", quality)
 	cf.set_value("gfx", "fps", fps_cap)
-	cf.set_value("gfx", "fps120", true)
+	cf.set_value("gfx", "phone2", true)
 	cf.set_value("gfx", "res", res_scale)
 	cf.set_value("snd", "vol", sfx_vol)
 	cf.set_value("snd", "level", snd_level)
@@ -6353,10 +6383,16 @@ func _load_settings() -> void:
 	settings_loaded = true
 	quality = int(cf.get_value("gfx", "quality", quality))
 	fps_cap = int(cf.get_value("gfx", "fps", fps_cap))
-	# a phone that saved the old 60 default before 120 was allowed: 120 (once; a cap chosen after that is kept)
-	if is_phone and not cf.has_section_key("gfx", "fps120") and fps_cap == 60:
-		fps_cap = 120
 	res_scale = float(cf.get_value("gfx", "res", res_scale))
+	# a phone that saved the old defaults (the lowest quality, 67%, 60 fps): its tier's, once; a choice made after that is kept
+	if is_phone and not cf.has_section_key("gfx", "phone2"):
+		var pd := phone_defaults()
+		if quality == 0:
+			quality = int(pd[0])
+		if res_scale < 0.7:
+			res_scale = float(pd[1])
+		if fps_cap == 60:
+			fps_cap = int(pd[2])
 	sfx_vol = float(cf.get_value("snd", "vol", 1.0))
 	snd_level = float(cf.get_value("snd", "level", 1.0))
 	for k2 in ["shadows_on", "pc_plus", "hd_on", "ao_on", "light_mode", "ssr_on", "marks_on", "grade_on", "sharpen_on", "mblur_on", "dof_on", "scenery", "fps_counter", "cam_far", "cam_fp", "cam_d", "curs", "shake_on", "ghost_on", "item_set", "music_on", "music_level", "look", "fs_on", "net_name"]:
