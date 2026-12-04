@@ -57,7 +57,7 @@ func _init() -> void:
 	add_child(_logo)
 	add_child(_sub)
 	add_child(_name)
-	_txt = _label(_f_med, MUTED)
+	_txt = _label(load("res://assets/fonts/ChakraPetch-SemiBold.ttf"), MUTED)
 	_txt.text = "Preheating the oven…"
 	add_child(_txt)
 	set_meta("txt", _txt)
@@ -118,24 +118,35 @@ func _process(dt: float) -> void:
 	_redraw()
 
 
-## sizes are in the web's CSS pixels on a 720-tall screen, scaled to this one
+## sizes are in the web's CSS pixels: on a phone its points (as the HUD: the density over the game's own stretching of the
+## screen; CR_DPR shows it on a PC), elsewhere a 720-tall screen's
 func _u() -> float:
+	var e := OS.get_environment("CR_DPR")
+	if OS.has_feature("mobile") or e != "":
+		var ws := Vector2(DisplayServer.window_get_size())
+		var dpr := float(e) if e != "" else DisplayServer.screen_get_scale()
+		if ws.x > 1.0 and dpr > 0.0 and size.x > 1.0:
+			return dpr * size.x / ws.x
 	return size.y / 720.0 if size.y > 1.0 else 1.0
 
 
 func _layout() -> void:
 	var u := _u()
 	var cx := size.x * 0.5
-	var col := minf(420.0 * u, size.x * 0.84)
-	var y := size.y * 0.5 - 150.0 * u
+	var cw := size.x / u    # the screen in CSS pixels
+	var chh := size.y / u
+	# web .ld-in: a column (gap 18) min(380px, 80vw) wide, in the middle of the screen
+	var col := minf(380.0, cw * 0.8) * u
+	var ls := clampf(minf(cw * 0.09, chh * 0.13), 34.0, 72.0) * u   # .ld-logo: clamp(34px, min(9vw, 13vh), 72px), line-height 1
+	var y := size.y * 0.5 - (ls + (18.0 + 76.0 + 18.0 + 10.0 + 18.0 + 18.0) * u) * 0.5
 	if _logo.visible:
-		var ls := clampf(minf(size.x * 0.09, size.y * 0.13), 34.0 * u, 72.0 * u)
 		(_logo as _Logo).size_px = ls
+		(_logo as _Logo).drop = 4.0 * u
 		var w := _f_disp.get_string_size("CRUST RUSH", HORIZONTAL_ALIGNMENT_LEFT, -1, int(ls)).x
 		_logo.size = Vector2(w, ls * 1.15)
-		_logo.position = Vector2(cx - w * 0.5, y)
+		_logo.position = Vector2(cx - w * 0.5, y - ls * 0.04)
 		_logo.queue_redraw()
-		y += ls * 1.15 + 18.0 * u
+		y += ls + 18.0 * u
 	else:
 		if _sub.visible:
 			_sub.add_theme_font_size_override("font_size", int(12.0 * u))
@@ -153,39 +164,44 @@ func _layout() -> void:
 	y += 76.0 * u + 18.0 * u
 	set_meta("bar", Rect2(cx - col * 0.5, y, col, 10.0 * u))
 	y += 10.0 * u + 16.0 * u
-	_txt.add_theme_font_size_override("font_size", int(14.0 * u))
-	_txt.size = Vector2(col, 20.0 * u)
-	_txt.position = Vector2(cx - col * 0.5, y)
+	_txt.add_theme_font_size_override("font_size", int(round(14.0 * u)))   # #ldTxt: 14px, weight 600
+	_txt.size = Vector2(maxf(col, 600.0 * u), 18.0 * u)
+	_txt.position = Vector2(cx - _txt.size.x * 0.5, y)
 
 
 func _paint(ci: Control) -> void:
 	var u := _u()
 	# the oven's glow: radial-gradient(ellipse at 50% 30%, #4a2414, #160c09 70%), as rings
 	if not _pic.visible:
+		# radial-gradient(ellipse at 50% 30%, #4a2414, #160c09 70%): the ellipse through the farthest corner has radii
+		# .707 x width and .99 x height, so the last stop is at .495 x width, .693 x height
 		ci.draw_rect(Rect2(Vector2.ZERO, size), BG_OUT)
 		var c := Vector2(size.x * 0.5, size.y * 0.3)
-		var rmax := size.length() * 0.7
-		var n := 28
+		var ry := size.y * 0.693
+		var rx := size.x * 0.495
+		var n := 72
+		ci.draw_set_transform(c, 0.0, Vector2(rx / maxf(1.0, ry), 1.0))
 		for i in n:
 			var f := 1.0 - float(i) / n
-			var col := BG_OUT.lerp(BG_IN, 1.0 - f)
-			ci.draw_set_transform(c, 0.0, Vector2(1.35, 1.0))
-			ci.draw_circle(Vector2.ZERO, rmax * f, col)
+			ci.draw_circle(Vector2.ZERO, ry * f, BG_OUT.lerp(BG_IN, 1.0 - f))
 		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# the pizza (web .ld-pizza: cheese, crust rings, six pepperoni), turning
 	if has_meta("pz"):
 		var p: Vector2 = get_meta("pz")
 		var r := 38.0 * u
-		ci.draw_circle(p + Vector2(0, 8.0 * u), r * 1.08, Color(0, 0, 0, 0.25))   # its shadow
-		ci.draw_set_transform(p, _t * TAU / 1.4, Vector2.ONE)
-		ci.draw_circle(Vector2.ZERO, r, Color("#8a5530"))
-		ci.draw_circle(Vector2.ZERO, r * 0.72, Color("#c98b4e"))
-		ci.draw_circle(Vector2.ZERO, r * 0.6, CHEESE)
+		# box-shadow: 0 8px 24px rgba(0,0,0,.4): a soft dark halo, a little low
+		for k in 13:
+			ci.draw_circle(p + Vector2(0, 8.0 * u), r + (12.0 - 2.0 * k) * u, Color(0, 0, 0, 0.038), true, -1.0, true)
+		# radial-gradient(circle, #f7c948 58%, #c98b4e 60% 70%, #8a5530 72%) over the 76 px disc: the percentages are of
+		# the box's corner distance (53.7 px), so cheese to 31 px and the tan crust out to the edge (the dark brown is
+		# past the disc's edge and never shows); turning once every 1.4 s (web ldspin)
+		ci.draw_circle(p, r, Color("#c98b4e"), true, -1.0, true)
+		ci.draw_circle(p, 31.7 * u, CHEESE, true, -1.0, true)
 		for q in [Vector2(20, 18), Vector2(44, 16), Vector2(30, 36), Vector2(50, 40), Vector2(16, 44), Vector2(36, 54)]:
-			var at: Vector2 = (q + Vector2(6.5, 6.5) - Vector2(38, 38)) * u
-			ci.draw_circle(at, 6.5 * u, Color("#c8261b"))
-			ci.draw_circle(at + Vector2(-1.0, -1.0) * u, 4.5 * u, Color("#d8392a"))
-		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			var at: Vector2 = p + ((q + Vector2(6.5, 6.5) - Vector2(38, 38)) * u).rotated(_t * TAU / 1.4)
+			# 13 px, #c8261b, with an inset shadow (-2px -2px, black at .2): darker round its lower right edge
+			ci.draw_circle(at, 6.5 * u, Color("#c8261b").darkened(0.2), true, -1.0, true)
+			ci.draw_circle(at + (Vector2(-1.0, -1.0) * u).rotated(_t * TAU / 1.4), 5.5 * u, Color("#c8261b"), true, -1.0, true)
 	# the oven bar (web .ld-bar)
 	if has_meta("bar"):
 		var b: Rect2 = get_meta("bar")
@@ -252,12 +268,13 @@ class _Art extends Control:
 class _Logo extends Control:
 	var font: Font
 	var size_px := 72.0
+	var drop := 4.0
 	var _mat: ShaderMaterial = null
 	var _fill: Control = null
 
 	func _draw() -> void:
 		var base := Vector2(0, size_px * 0.86)
-		draw_string(font, base + Vector2(0, size_px * 0.06), "CRUST RUSH", HORIZONTAL_ALIGNMENT_LEFT, -1, int(size_px), Color(125.0 / 255, 29.0 / 255, 14.0 / 255, 0.95))
+		draw_string(font, base + Vector2(0, drop), "CRUST RUSH", HORIZONTAL_ALIGNMENT_LEFT, -1, int(size_px), Color(125.0 / 255, 29.0 / 255, 14.0 / 255, 0.95))
 		if _fill == null:
 			_fill = _Fill.new()
 			_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
