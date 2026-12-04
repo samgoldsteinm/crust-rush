@@ -514,8 +514,10 @@ func _draw() -> void:
 	# touch steering arrows
 	if show_touch:
 		var az := clampf(7.0 * vmin, 30.0, 48.0)
-		_chevron(18.0 + az / 2.0, H / 2.0, az, false, 0.85 if steer_dir < 0 else 0.22)
-		_chevron(W - 18.0 - az / 2.0, H / 2.0, az, true, 0.85 if steer_dir > 0 else 0.22)
+		# clear of the phone's camera cut-out and rounded corners (web .tz svg: left max(18px, safe-area-inset-left))
+		var ins := Menu.safe_insets(get_viewport_rect().size) / s
+		_chevron(maxf(18.0, ins.x) + az / 2.0, H / 2.0, az, false, 0.85 if steer_dir < 0 else 0.22)
+		_chevron(W - maxf(18.0, ins.z) - az / 2.0, H / 2.0, az, true, 0.85 if steer_dir > 0 else 0.22)
 	if spectating:
 		if race.mode == "bb":
 			_draw_bb()   # (no progress bar in a battle; the read-out stays: the clock, who is left, "Out" and your place)

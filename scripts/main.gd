@@ -4542,6 +4542,8 @@ func _input(ev: InputEvent) -> void:
 		var t := ev as InputEventScreenTouch
 		if t.device != InputEvent.DEVICE_ID_EMULATION and hud != null:
 			hud.show_touch = true
+			if t.pressed:
+				pad_used_at = -1e9   # a finger on the screen: the controller's button badges go (web body.pad)
 		if hud != null and not hud.show_touch:
 			return     # a mouse click on a PC: no touch steering
 		if t.pressed and _sb_spd_shown() and hud.sb_spd_rect().has_point(t.position):
