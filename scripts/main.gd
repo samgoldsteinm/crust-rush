@@ -2583,10 +2583,29 @@ func _msaa() -> Viewport.MSAA:
 	return Viewport.MSAA_4X if quality >= 2 else (Viewport.MSAA_2X if quality >= 1 else Viewport.MSAA_DISABLED)   # web Ultra: 4x
 
 
+## an iPhone (Metal): Apple's own upscaler. FSR on the phone cost more than the pixels it saved: the owner's iPhone 17 Pro
+## Max ran 62 fps at 100%, 42 at 85% and 34 at 75% (graphics test, 2026-12-04)
+func _metalfx() -> bool:
+	return OS.get_name() == "iOS" and RenderingServer.get_current_rendering_driver_name() == "metal"
+
+
+func _scaler_name() -> String:
+	if res_scale >= 0.99:
+		return "native"
+	return "FSR2" if _fsr2() else ("MetalFX" if _metalfx() else ("bilinear" if is_phone else "FSR"))
+
+
 func _apply_res() -> void:
 	var vp := get_viewport()
 	if res_scale < 0.99:
-		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2 if _fsr2() else Viewport.SCALING_3D_MODE_FSR
+		if _fsr2():
+			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
+		elif _metalfx():
+			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_METALFX_SPATIAL
+		elif is_phone:
+			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR   # (another phone: FSR's extra pass costs more than it saves)
+		else:
+			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
 	else:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	vp.msaa_3d = _msaa()

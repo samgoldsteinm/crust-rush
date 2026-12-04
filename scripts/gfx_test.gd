@@ -3,9 +3,11 @@ extends Node
 ## phone ... after the graphics test give me a downloadable file with the results on it that i can upload to you so you can
 ## attempt to optimize the issues").
 ##
-## The computer drives your kart on the track that is loaded while the game tries five set-ups, heaviest first, measuring each
+## The computer drives your kart on the track that is loaded while the game tries six set-ups, heaviest first, measuring each
 ## for a few seconds: frame rate, the slowest frames, the graphics chip's and the processor's time, what is drawn and the memory
-## used. It keeps the best-looking set-up that holds a steady 60 frames a second (your frame-rate setting is left as it was),
+## used. On a 120 Hz screen it keeps the best-looking set-up with shadows that holds close to 120 frames a second (the owner,
+## 2026-12-04: "run the game at 120fps for new phones without sacrificing quality"); failing that, the best-looking that holds a
+## steady 60 (your frame-rate setting is left as it was),
 ## saves a results file (in the Files app: On My iPhone > Crust Rush) and shows what it found. The track is built again when the
 ## quality changes, so the models' detail is measured too. Stop puts everything back as it was.
 ## Loaded by its path (a fresh checkout has no class list yet).
@@ -13,9 +15,10 @@ extends Node
 var main: Node
 const STEPS := [
 	[2, 1.0, "Ultra · 100%"],
+	[2, 0.8, "Ultra · 80%"],       # (an iPhone: under 100% is Apple's MetalFX upscaler, sharp close to the full size)
 	[1, 1.0, "Balanced · 100%"],
-	[1, 0.85, "Balanced · 85%"],
-	[1, 0.75, "Balanced · 75%"],
+	[1, 0.8, "Balanced · 80%"],
+	[1, 0.67, "Balanced · 67%"],
 	[0, 0.67, "Fast · 67%"],
 ]
 const SETTLE := 2.5    # seconds after a change before measuring (the first frames build things)
@@ -32,6 +35,8 @@ var _cpu: Array = []
 var _measuring := false
 var _layer: CanvasLayer = null
 var _lbl: Label = null
+var _goal := 60.0
+var _hit := false   # the pick holds the fast screen's rate
 
 
 func _ready() -> void:
@@ -101,8 +106,15 @@ func run() -> void:
 		r["objects"] = Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)
 		r["primitives"] = Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
 		r["video_mem_mb"] = snappedf(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, 0.1)
-		r["texture_mem_mb"] = snappedf(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0, 0.1)
-		r["ram_mb"] = snappedf(OS.get_static_memory_usage() / 1048576.0, 0.1)
+		# (an iPhone: Metal reports no graphics-chip time and a nonsense texture figure, and a release build no RAM: left out)
+		var tm := Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0
+		r["texture_mem_mb"] = snappedf(tm, 0.1) if tm >= 0.0 and tm < 1e6 else null
+		var rm := OS.get_static_memory_usage() / 1048576.0
+		r["ram_mb"] = snappedf(rm, 0.1) if rm > 0.0 else null
+		if float(r["gpu_ms_avg"]) <= 0.0:
+			r["gpu_ms_avg"] = null
+			r["gpu_ms_p95"] = null
+		r["upscaler"] = main._scaler_name()
 		rows.append(r)
 	RenderingServer.viewport_set_measure_render_time(rid, false)
 	_measuring = false
@@ -110,13 +122,25 @@ func run() -> void:
 		_layer.queue_free()
 		_layer = null
 	var stopped := _stop or rows.size() < STEPS.size()
-	# the pick: the first (best-looking) set-up that holds 60 steadily; none: the lightest
+	# the pick: on a fast screen (and no lower cap), the best-looking set-up with shadows that holds close to its rate; else
+	# the first (best-looking) that holds 60 steadily; none: the lightest
 	var pick := -1
+	var hz := DisplayServer.screen_get_refresh_rate()
+	var goal := minf(hz, float(saved["fps"])) if int(saved["fps"]) > 0 else hz
+	_goal = goal
+	_hit = false
 	if not stopped:
-		for i in rows.size():
-			if float(rows[i]["fps_avg"]) >= GOOD_AVG and float(rows[i]["fps_low5"]) >= GOOD_LOW:
-				pick = i
-				break
+		if goal >= 100.0:
+			for i in rows.size():
+				if int(rows[i]["quality"]) >= 1 and float(rows[i]["fps_avg"]) >= goal * 0.92 and float(rows[i]["fps_low5"]) >= goal * 0.75:
+					pick = i
+					break
+		_hit = pick >= 0
+		if pick < 0:
+			for i in rows.size():
+				if float(rows[i]["fps_avg"]) >= GOOD_AVG and float(rows[i]["fps_low5"]) >= GOOD_LOW:
+					pick = i
+					break
 		if pick < 0:
 			pick = rows.size() - 1
 	if pick >= 0:
@@ -209,13 +233,16 @@ func _report(rows: Array, pick: int, stopped: bool, map0: String, secs: float) -
 	lines.append("")
 	lines.append("Device: %s · %s · %s (%d cores) · %s %s · %s · %.1f GB · screen %s · window %s · scale %.1f · tier %d" % [dev["model"], dev["os"], dev["cpu"], dev["cores"], dev["gpu_vendor"], dev["gpu"], dev["renderer"], dev["ram_gb"], dev["screen"], dev["window"], dev["scale"], dev["phone_tier"]])
 	lines.append("")
-	lines.append("%-17s %6s %6s %6s %7s %7s %7s %7s %6s %7s %7s" % ["Set-up", "fps", "1%low", "5%low", "ms p95", "ms max", "GPU ms", "CPU ms", "draws", "VRAM MB", "RAM MB"])
+	lines.append("%-17s %6s %6s %6s %7s %7s %7s %7s %6s %7s %7s %9s" % ["Set-up", "fps", "1%low", "5%low", "ms p50", "ms p95", "GPU ms", "CPU ms", "draws", "VRAM MB", "RAM MB", "upscaler"])
+	var nf := func(v, f: String) -> String: return "–" if v == null else (f % float(v))
 	for i in rows.size():
 		var r: Dictionary = rows[i]
-		lines.append("%-17s %6.1f %6.1f %6.1f %7.2f %7.2f %7.2f %7.2f %6d %7.1f %7.1f%s" % [String(r["label"]).replace("·", "-"), r["fps_avg"], r["fps_low1"], r["fps_low5"], r["ms_p95"], r["ms_max"], r["gpu_ms_avg"], r["cpu_ms_avg"], int(r["draw_calls"]), r["video_mem_mb"], r["ram_mb"], "   <- picked" if i == pick else ""])
+		lines.append("%-17s %6.1f %6.1f %6.1f %7.2f %7.2f %7s %7.2f %6d %7.1f %7s %9s%s" % [String(r["label"]).replace("·", "-"), r["fps_avg"], r["fps_low1"], r["fps_low5"], r["ms_p50"], r["ms_p95"], nf.call(r["gpu_ms_avg"], "%.2f"), r["cpu_ms_avg"], int(r["draw_calls"]), r["video_mem_mb"], nf.call(r["ram_mb"], "%.1f"), String(r.get("upscaler", "")), "   <- picked" if i == pick else ""])
 	lines.append("")
 	if pick >= 0:
-		lines.append("Picked: %s (frame rate setting left as it was)." % rows[pick]["label"])
+		var hit := _hit
+		lines.append("Picked: %s, %s (frame rate setting left as it was)." % [rows[pick]["label"], ("holds about %d fps" % int(_goal)) if hit and _goal >= 100.0 else ("nothing held %d fps with shadows: the best at 60" % int(_goal) if _goal >= 100.0 else "holds 60 fps")])
+		lines.append("The phone warms as the test goes on, and a warm phone slows down: the later set-ups are measured a little hot.")
 	else:
 		lines.append("Stopped before the end: your settings are as they were.")
 	var data := {"when": when, "build": build, "track": map0, "seconds": secs, "stopped": stopped, "device": dev, "rows": rows, "pick": pick}
@@ -304,7 +331,7 @@ func results_panel() -> Control:
 	g.columns = 5
 	g.add_theme_constant_override("h_separation", M.zi(18))
 	g.add_theme_constant_override("v_separation", M.zi(4))
-	for t in ["Set-up", "Frame rate", "Slowest 5%", "Graphics chip", ""]:
+	for t in ["Set-up", "Frame rate", "Slowest 5%", "Middle frame", ""]:
 		g.add_child(M.label(t.to_upper(), M.f_bold, 11.0, Color("#c2a58c")))
 	for i in rows.size():
 		var r: Dictionary = rows[i]
@@ -312,7 +339,7 @@ func results_panel() -> Control:
 		g.add_child(M.label(String(r["label"]), M.f_semi, 14.0, col))
 		g.add_child(M.label("%d fps" % int(round(float(r["fps_avg"]))), M.f_semi, 14.0, col))
 		g.add_child(M.label("%d fps" % int(round(float(r["fps_low5"]))), M.f_semi, 14.0, col))
-		g.add_child(M.label("%.1f ms" % float(r["gpu_ms_avg"]), M.f_semi, 14.0, col))
+		g.add_child(M.label("%.1f ms" % float(r["ms_p50"]), M.f_semi, 14.0, col))   # (Metal gives no graphics-chip time)
 		g.add_child(M.label("✓ picked" if i == pick else "", M.f_bold, 13.0, Color("#7fe07a")))
 	v.add_child(g)
 	var where := "Results saved: Files app > On My iPhone > Crust Rush > " + String(last["file"]).get_file() if String(last["file"]) != "" else "The results file could not be saved; use Copy results."
