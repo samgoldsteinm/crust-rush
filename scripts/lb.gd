@@ -138,6 +138,10 @@ func _fetch() -> void:
 	b_rows = null
 	b_err = ""
 	var f := ("&noitems=eq.true" if b_kind == "ni" else "&solo=eq.%s&noitems=eq.false" % ("true" if b_kind == "alone" else "false"))
+	if Ach.new_rules_only():
+		# the phone: new-rules times only (the cut-off as _old: the PC's and the web's speed changes)
+		f += "&or=(and(platform.eq.pc,created_at.gte.%s),and(platform.neq.pc,created_at.gte.%s))" % [
+			Time.get_datetime_string_from_unix_time(1794895696) + "Z", Time.get_datetime_string_from_unix_time(1794894874) + "Z"]
 	var q := "/rest/v1/best_runs?select=name,driver,kart,platform,time_ms,created_at&map=eq.%s&cls=eq.%s%s&order=time_ms.asc,created_at.asc&limit=20" % [map_key(b_map).uri_encode(), CLS[b_cls], f]
 	var res: Array = await _http(HTTPClient.METHOD_GET, q)
 	if my != b_seq:

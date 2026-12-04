@@ -198,9 +198,19 @@ static func old_rules(r: Dictionary) -> bool:
 
 static func best(map_id: String, cls: String) -> Dictionary:
 	_load()
-	return (d["recs"] as Dictionary).get(map_id + "|" + cls, {})
+	var r: Dictionary = (d["recs"] as Dictionary).get(map_id + "|" + cls, {})
+	if new_rules_only() and old_rules(r):
+		return {}   # the phone shows only times set under the new rules: no old best under the clock, no old ghost
+	return r
+
+
+## the iPhone app (TestFlight): times from before the speed change are left out everywhere (the PC and web still show them, marked)
+static func new_rules_only() -> bool:
+	return OS.has_feature("mobile")
 
 
 static func history() -> Array:
 	_load()
+	if new_rules_only():
+		return (d["hist"] as Array).filter(func(h): return int((h as Dictionary).get("d", 0)) >= RULES_T)
 	return d["hist"]
