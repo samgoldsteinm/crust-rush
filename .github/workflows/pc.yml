@@ -82,6 +82,7 @@ jobs:
       - name: Drive the race (headless)
         run: |
           timeout 1200 ./godot --headless --path . --fixed-fps 120 res://tests/smoke.tscn 2>&1 | tee smoke.log | grep -v "^SHOT_PART" | tail -80 || true
+          echo "--- the race, in short:"; grep "^SMOKE" smoke.log | tail -12 || true
           if grep -E "SCRIPT ERROR|Parse Error" smoke.log; then echo "::error::runtime script errors"; exit 1; fi
           grep -q "SMOKE PASS" smoke.log
 
