@@ -1056,20 +1056,22 @@ func _home() -> Control:
 		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		layer.add_child(stamp)
 		root.add_child(layer)
-		# a newer build on the download page: say so here (an old copy still running, or a zip unpacked while the
-		# game was open so Windows kept the old CrustRush.exe, otherwise looks like the game going back a version)
-		var up := button("A newer version is out  ·  Download page", "ghost", 13.0, Vector4(12, 6, 12, 6))
-		up.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-		up.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-		up.grow_vertical = Control.GROW_DIRECTION_BEGIN
-		up.offset_right = -z(6)
-		up.offset_bottom = -z(18)
-		up.focus_mode = Control.FOCUS_NONE
-		up.pressed.connect(func(): OS.shell_open(PC_PAGE))
-		up.visible = _behind()
-		layer.add_child(up)
-		_upd_btn = up
-		_check_update()
+		# (not on the phone: the App Store and TestFlight bring its updates)
+		if not OS.has_feature("mobile"):
+			# a newer build on the download page: say so here (an old copy still running, or a zip unpacked while the
+			# game was open so Windows kept the old CrustRush.exe, otherwise looks like the game going back a version)
+			var up := button("A newer version is out  ·  Download page", "ghost", 13.0, Vector4(12, 6, 12, 6))
+			up.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+			up.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+			up.grow_vertical = Control.GROW_DIRECTION_BEGIN
+			up.offset_right = -z(6)
+			up.offset_bottom = -z(18)
+			up.focus_mode = Control.FOCUS_NONE
+			up.pressed.connect(func(): OS.shell_open(PC_PAGE))
+			up.visible = _behind()
+			layer.add_child(up)
+			_upd_btn = up
+			_check_update()
 	return root
 
 
@@ -1124,7 +1126,7 @@ static func build_info() -> String:
 	var d = JSON.parse_string(t) if t != "" else null
 	if not (d is Dictionary):
 		return ""
-	return "PC build %s · %s" % [String(d.get("build", "?")), String(d.get("date", ""))]
+	return "%s build %s · %s" % ["iPhone" if OS.has_feature("ios") else "PC", String(d.get("build", "?")), String(d.get("date", ""))]
 
 
 func _driver(p2 := false) -> Control:
