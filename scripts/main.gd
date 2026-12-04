@@ -5353,14 +5353,9 @@ func _with_loading(text: String, id := "") -> void:
 	var lv := loading as LoadingView
 	if lv != null:
 		lv.set_text(text)
-		# a track: its name over its picture, and the mode above it (web #raceLd)
-		var nm := String(_map_info(id).get("name", id)) if id != "" else ""
-		var sub := ""
-		if id != "" and menu != null:
-			for m in Menu.MODES:
-				if m[0] == String(sel.get("mode", "")):
-					sub = String(m[1])
-		lv.set_track(nm, sub, menu._shot(id, "h") if id != "" and menu != null else null)
+		# the web's loader for a track too: the logo, the pizza, the bar (the owner's pick, 2026-12-04: not the track's
+		# name over its blurred picture)
+		lv.set_track("", "", null)
 		lv.set_progress(0.15)
 	else:
 		(loading.get_meta("txt") as Label).text = text

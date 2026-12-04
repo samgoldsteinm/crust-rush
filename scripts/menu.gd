@@ -723,7 +723,7 @@ func open(name_: String) -> void:
 			_focus_after = _ctl_key(fo)
 	cur = name_
 	_fit_z(name_)   # (pc107)
-	bg.set_blur(name_ == "garage")
+	bg.set_blur(name_ == "garage" or phone_menu())   # (a phone: the web's .overlay blurs the track behind every screen)
 	sel_focus = null
 	default_focus = null
 	var restoring := name_ == "garage" and not _g_keep.is_empty()
@@ -1257,7 +1257,17 @@ func _driver(p2 := false) -> Control:
 	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(detail)
 	var dv := vbox(10)
-	detail.add_child(dv)
+	if ph:
+		# a phone held sideways is short: the picture, the ability, the name and the story scroll in the panel (web: the
+		# detail panel scrolls)
+		var dsc := ScrollContainer.new()
+		dsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		dsc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		dv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		dsc.add_child(dv)
+		detail.add_child(dsc)
+	else:
+		detail.add_child(dv)
 	var show_detail := func(i: int):
 		for c in dv.get_children():
 			c.queue_free()
@@ -1266,10 +1276,9 @@ func _driver(p2 := false) -> Control:
 		pic.tex = portraits.get(i)
 		pic.radius = z(14)
 		pic.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		pic.custom_minimum_size = Vector2(0, z(64 if ph else 220))
+		pic.custom_minimum_size = Vector2(0, z(150 if ph else 220))
 		dv.add_child(pic)
-		if not ph:
-			dv.add_child(label(("Favourite prop · " + String(info.get("prop", ""))).to_upper(), f_bold, 11.0, MUTED))
+		dv.add_child(label(("Favourite prop · " + String(info.get("prop", ""))).to_upper(), f_bold, 11.0, MUTED))
 		var ab := panel(glass(12.0, Vector4(28, 10, 12, 10)))
 		var rt := RichTextLabel.new()
 		rt.bbcode_enabled = true
@@ -1291,8 +1300,11 @@ func _driver(p2 := false) -> Control:
 		ab.add_child(dot)
 		dv.add_child(ab)
 		dv.add_child(label(String(info.get("name", "Racer")).to_upper(), f_disp, 20.0 if ph else 24.0, CHEESE, SAUCE_DARK, Vector2(0, 3)))
-		if not ph:   # (a phone: the picture, the ability and the name fit; the bio does not)
-			dv.add_child(para(String(info.get("bio", "")), 13.0, CREAM, 380.0))
+		var bio := para(String(info.get("bio", "")), 13.0, CREAM, 380.0)
+		if ph:   # (a phone: the panel scrolls, so the text wraps to it)
+			bio.custom_minimum_size.x = 0.0
+			bio.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		dv.add_child(bio)
 	for i in racers_info.size():
 		var info: Dictionary = racers_info[i]
 		var card := _driver_card(i, info)
@@ -1349,13 +1361,24 @@ class _Portrait extends Control:
 		if fade:
 			# one smooth darkening over the lower part, following the rounded bottom corners (strips laid edge to
 			# edge, never overlapping: overlapping see-through strips showed as lines)
-			var n := 24
 			var rr := (Vector4.ONE * radius if corners.x < 0.0 else corners)
+			# the rows: evenly down the fade, and close together within the bottom corners' curve (straight steps
+			# across a curve left slivers of the picture undarkened in the corners: white dots on a light picture)
+			var ys: Array = []
+			for i in 25:
+				ys.append(size.y * (0.6 + 0.4 * float(i) / 24.0))
+			var rmx := maxf(rr.z, rr.w)
+			for k in 16:
+				var q := float(k) / 16.0
+				ys.append(size.y - rmx * (1.0 - q * q))
+			ys = ys.filter(func(y): return y >= size.y * 0.6)
+			ys.sort()
+			var n := ys.size() - 1
 			var fp := PackedVector2Array()
 			var cols := PackedColorArray()
 			for i in n + 1:
-				var f := float(i) / n
-				var y := size.y * (0.6 + 0.4 * f)
+				var y: float = ys[i]
+				var f := (y / size.y - 0.6) / 0.4
 				var dl := 0.0
 				var dr := 0.0
 				var yb := size.y - y
@@ -1844,9 +1867,9 @@ func _garage() -> Control:
 	var back := button("‹ Driver", "ghost", 15.0, Vector4(16, 10, 16, 10))
 	back.pressed.connect(func(): open("driver2" if g_p2 else "driver"))
 	h.add_child(back)
-	if not ph:   # (a phone: the tabs and the next button take the width; the title would push them off the screen)
+	if true:   # (a phone too, a size smaller, as the web's)
 		var tv := vbox(0)
-		tv.add_child(label("PLAYER 2 · GARAGE" if g_p2 else "GARAGE", f_disp, 30.0, CHEESE, SAUCE_DARK, Vector2(0, 3)))
+		tv.add_child(label("PLAYER 2 · GARAGE" if g_p2 else "GARAGE", f_disp, 24.0 if ph else 30.0, CHEESE, SAUCE_DARK, Vector2(0, 3)))
 		tv.add_child(label("SPLIT SCREEN" if g_p2 else "STEP 2 OF 3", f_bold, 9.0, MUTED))
 		h.add_child(tv)
 	var sp := Control.new()
@@ -1900,6 +1923,13 @@ func _garage() -> Control:
 	svc.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	svc.mouse_filter = Control.MOUSE_FILTER_STOP
 	svc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# the car's picture cut to the panel's rounded corners (web .g-view: border-radius 18, overflow hidden)
+	var rsm := ShaderMaterial.new()
+	rsm.shader = load("res://shaders/round_clip.gdshader")
+	svc.material = rsm
+	svc.resized.connect(func():
+		rsm.set_shader_parameter("size_px", svc.size)
+		rsm.set_shader_parameter("radius_px", z(17.0)))
 	view.add_child(svc)
 	_gview = SubViewport.new()
 	_gview.own_world_3d = true
@@ -3049,6 +3079,7 @@ func _garage_scene() -> void:
 		if not first:
 			_grad = bb.size.length() * 0.5
 			_gcy = bb.position.y + bb.size.y * 0.5
+			_contact_shadow()
 		# (pc71) the underglow under the preview (after the camera's bounds): the picture and one soft light under the middle
 		var S := preload("res://scripts/style.gd")
 		var gl: Dictionary = S.pick(build, "gl")
@@ -3148,6 +3179,56 @@ func _frame_garage_cam(dt := 0.0) -> void:
 
 
 ## screen pixels for one unit of the menus' layout (2 on a 1440p screen)
+## a soft dark patch on the floor under the car (as the web's contact shadow under a racing kart): the sun's shadow alone
+## read faintly on the dark showroom floor, and on a phone's lighter shadow filtering hardly at all
+func _contact_shadow() -> void:
+	var lb := AABB()
+	var first := true
+	for mi in _gkart.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if not m.is_visible_in_tree() or m.mesh == null:
+			continue
+		var ab := (_gkart.transform * _rel_xf(m, _gkart)) * m.mesh.get_aabb()
+		lb = ab if first else lb.merge(ab)
+		first = false
+	if first:
+		return
+	var q := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(lb.size.x * 1.35, lb.size.z * 1.3)
+	q.mesh = pm
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.albedo_color = Color(0, 0, 0, 1)
+	sm.albedo_texture = _blob_tex()
+	sm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	q.material_override = sm
+	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	q.position = Vector3(lb.get_center().x, 0.012 / maxf(0.01, _gturn.scale.y), lb.get_center().z)
+	_gturn.add_child(q)
+
+
+static var _blob: ImageTexture = null
+static func _blob_tex() -> ImageTexture:
+	if _blob == null:
+		var n := 64
+		var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+		for y in n:
+			for x in n:
+				var d := Vector2((x + 0.5) / n * 2.0 - 1.0, (y + 0.5) / n * 2.0 - 1.0).length()
+				# web: rgba(0,0,0,.66) at the middle, .4 halfway, nothing at the edge
+				var a := 0.0
+				if d < 0.5:
+					a = lerpf(0.66, 0.4, d / 0.5)
+				elif d < 1.0:
+					var t := (d - 0.5) / 0.5
+					a = 0.4 * (1.0 - t) * (1.0 - t)
+				img.set_pixel(x, y, Color(1, 1, 1, a))
+		_blob = ImageTexture.create_from_image(img)
+	return _blob
+
+
 func _px_scale() -> float:
 	var vr := get_viewport().get_visible_rect().size
 	var ws := Vector2(DisplayServer.window_get_size()) if DisplayServer.get_name() != "headless" else vr
