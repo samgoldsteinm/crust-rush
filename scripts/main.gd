@@ -2502,7 +2502,7 @@ func _build_hud() -> void:
 
 func _apply_display() -> void:
 	if not settings_loaded:
-		fps_cap = 60 if is_phone else 0
+		fps_cap = 120 if is_phone else 0   # (a phone: its ProMotion screen's full 120 Hz)
 		res_scale = 0.67 if is_phone else 1.0
 	_apply_fps()
 	_apply_res()
@@ -6324,6 +6324,7 @@ func _save_settings() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("gfx", "quality", quality)
 	cf.set_value("gfx", "fps", fps_cap)
+	cf.set_value("gfx", "fps120", true)
 	cf.set_value("gfx", "res", res_scale)
 	cf.set_value("snd", "vol", sfx_vol)
 	cf.set_value("snd", "level", snd_level)
@@ -6352,6 +6353,9 @@ func _load_settings() -> void:
 	settings_loaded = true
 	quality = int(cf.get_value("gfx", "quality", quality))
 	fps_cap = int(cf.get_value("gfx", "fps", fps_cap))
+	# a phone that saved the old 60 default before 120 was allowed: 120 (once; a cap chosen after that is kept)
+	if is_phone and not cf.has_section_key("gfx", "fps120") and fps_cap == 60:
+		fps_cap = 120
 	res_scale = float(cf.get_value("gfx", "res", res_scale))
 	sfx_vol = float(cf.get_value("snd", "vol", 1.0))
 	snd_level = float(cf.get_value("snd", "level", 1.0))
