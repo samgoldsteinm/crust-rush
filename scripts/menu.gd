@@ -390,7 +390,9 @@ func label(text: String, font: Font, size_css: float, col: Color, shadow := Colo
 func para(text: String, size_css: float, col: Color, width_css: float) -> Label:
 	var l := label(text, f_med, size_css, col)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size.x = z(width_css)
+	# (a phone held sideways is about 830 wide inside its safe area: no paragraph may ask for more than a third of it, or the
+	# screen runs off the right edge)
+	l.custom_minimum_size.x = z(minf(width_css, 280.0) if phone_menu() else width_css)
 	l.label_settings.line_spacing = z(size_css * 0.45) - z(size_css) * 0.2
 	return l
 
@@ -901,19 +903,29 @@ func _screen_root(maxw := 0.0) -> MarginContainer:
 	var r := side
 	var b := float(zi(10))
 	# a phone: keep clear of the notch, the rounded corners and the home bar (the screen's safe area)
-	if OS.has_feature("mobile"):
-		var ws := Vector2(DisplayServer.window_get_size())
-		var sa := DisplayServer.get_display_safe_area()
-		if ws.x > 0.0 and sa.size.x > 0:
-			var k := get_viewport_rect().size.x / ws.x
-			l = maxf(l, sa.position.x * k)
-			r = maxf(r, (ws.x - sa.end.x) * k)
-			b = maxf(b, (ws.y - sa.end.y) * k)
+	var ins := safe_insets(get_viewport_rect().size)
+	l = maxf(l, ins.x)
+	r = maxf(r, ins.z)
+	b = maxf(b, ins.w)
 	m.add_theme_constant_override("margin_left", int(l))
 	m.add_theme_constant_override("margin_right", int(r))
 	m.add_theme_constant_override("margin_top", zi(12))
 	m.add_theme_constant_override("margin_bottom", int(b))
 	return m
+
+
+## the screen's edges a phone keeps for its notch, rounded corners and home bar, in the menus' pixels (left, top, right,
+## bottom). CR_PHONE_MENU=1 on a PC stands in an iPhone 17 Pro Max held sideways, for the screenshots.
+static func safe_insets(vs: Vector2) -> Vector4:
+	if OS.has_feature("mobile"):
+		var ws := Vector2(DisplayServer.window_get_size())
+		var sa := DisplayServer.get_display_safe_area()
+		if ws.x > 0.0 and sa.size.x > 0:
+			var k := vs.x / ws.x
+			return Vector4(sa.position.x * k, sa.position.y * k, (ws.x - sa.end.x) * k, (ws.y - sa.end.y) * k)
+	elif OS.get_environment("CR_PHONE_MENU") == "1":
+		return Vector4(vs.x * 62.0 / 956.0, 0.0, vs.x * 62.0 / 956.0, vs.y * 21.0 / 440.0)
+	return Vector4.ZERO
 
 
 ## the phone's home screen: everything on one screen, no scrolling (a phone held sideways is short). CR_PHONE_MENU=1
@@ -1188,6 +1200,7 @@ static func build_info() -> String:
 
 
 func _driver(p2 := false) -> Control:
+	var ph := phone_menu()
 	var root := _screen_root(1240.0)
 	var v := vbox(8)
 	root.add_child(v)
@@ -1219,7 +1232,8 @@ func _driver(p2 := false) -> Control:
 		crow.add_child(cl)
 		crow.add_child(cbtn)
 		v.add_child(crow)
-		v.add_child(para("Player 1 drives with the keyboard and every other controller. Player 2 races this driver's own kart.", 13.0, MUTED, 900.0))
+		if not ph:
+			v.add_child(para("Player 1 drives with the keyboard and every other controller. Player 2 races this driver's own kart.", 13.0, MUTED, 900.0))
 	else:
 		v.add_child(_step_head("‹ Sandbox" if shop else ("‹ Room" if net != "" else "‹ Back"), "home", "Step 1 of 3" if three else "Step 1 of 2", "Choose your driver", nx_t, nx_f))
 	if net != "":
@@ -1252,9 +1266,10 @@ func _driver(p2 := false) -> Control:
 		pic.tex = portraits.get(i)
 		pic.radius = z(14)
 		pic.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		pic.custom_minimum_size = Vector2(0, z(220))
+		pic.custom_minimum_size = Vector2(0, z(64 if ph else 220))
 		dv.add_child(pic)
-		dv.add_child(label(("Favourite prop · " + String(info.get("prop", ""))).to_upper(), f_bold, 11.0, MUTED))
+		if not ph:
+			dv.add_child(label(("Favourite prop · " + String(info.get("prop", ""))).to_upper(), f_bold, 11.0, MUTED))
 		var ab := panel(glass(12.0, Vector4(28, 10, 12, 10)))
 		var rt := RichTextLabel.new()
 		rt.bbcode_enabled = true
@@ -1275,8 +1290,9 @@ func _driver(p2 := false) -> Control:
 		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ab.add_child(dot)
 		dv.add_child(ab)
-		dv.add_child(label(String(info.get("name", "Racer")).to_upper(), f_disp, 24.0, CHEESE, SAUCE_DARK, Vector2(0, 3)))
-		dv.add_child(para(String(info.get("bio", "")), 13.0, CREAM, 380.0))
+		dv.add_child(label(String(info.get("name", "Racer")).to_upper(), f_disp, 20.0 if ph else 24.0, CHEESE, SAUCE_DARK, Vector2(0, 3)))
+		if not ph:   # (a phone: the picture, the ability and the name fit; the bio does not)
+			dv.add_child(para(String(info.get("bio", "")), 13.0, CREAM, 380.0))
 	for i in racers_info.size():
 		var info: Dictionary = racers_info[i]
 		var card := _driver_card(i, info)
@@ -1372,7 +1388,7 @@ class _Dot extends Control:
 func _driver_card(i: int, info: Dictionary) -> Button:
 	var b := Button.new()
 	b.set_meta("i", i)
-	b.custom_minimum_size = Vector2(z(120), z(200))
+	b.custom_minimum_size = Vector2(z(76), z(90)) if phone_menu() else Vector2(z(120), z(200))
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -1818,6 +1834,7 @@ func _part_card(name_: String, st: Array, on: bool, dense: bool, values := false
 
 
 func _garage() -> Control:
+	var ph := phone_menu()
 	var root := _screen_root()
 	var I: Dictionary = KartBuilder.info
 	var v := vbox(10)
@@ -1827,10 +1844,11 @@ func _garage() -> Control:
 	var back := button("‹ Driver", "ghost", 15.0, Vector4(16, 10, 16, 10))
 	back.pressed.connect(func(): open("driver2" if g_p2 else "driver"))
 	h.add_child(back)
-	var tv := vbox(0)
-	tv.add_child(label("PLAYER 2 · GARAGE" if g_p2 else "GARAGE", f_disp, 30.0, CHEESE, SAUCE_DARK, Vector2(0, 3)))
-	tv.add_child(label("SPLIT SCREEN" if g_p2 else "STEP 2 OF 3", f_bold, 9.0, MUTED))
-	h.add_child(tv)
+	if not ph:   # (a phone: the tabs and the next button take the width; the title would push them off the screen)
+		var tv := vbox(0)
+		tv.add_child(label("PLAYER 2 · GARAGE" if g_p2 else "GARAGE", f_disp, 30.0, CHEESE, SAUCE_DARK, Vector2(0, 3)))
+		tv.add_child(label("SPLIT SCREEN" if g_p2 else "STEP 2 OF 3", f_bold, 9.0, MUTED))
+		h.add_child(tv)
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(sp)
@@ -1841,12 +1859,12 @@ func _garage() -> Control:
 		g_tab = "bike"
 	h.add_child(seg("gtab", tabs, g_tab, func(k):
 		g_tab = k
-		open("garage"), 15.0, 8.0, 12.0))
+		open("garage"), 13.0 if ph else 15.0, 7.0 if ph else 8.0, 7.0 if ph else 12.0))
 	var sp2 := Control.new()
 	sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(sp2)
 	# in a friends' room the guest is done here (web: the garage's Ready); the host goes on to pick the track
-	var nxt := button("BACK TO SANDBOX  ›" if shop else ("READY  ›" if net == "guest" else "CHOOSE TRACK  ›"), "cta", 19.0, Vector4(20, 10, 20, 10))
+	var nxt := button(("SANDBOX  ›" if shop else ("READY  ›" if net == "guest" else "TRACK  ›")) if ph else ("BACK TO SANDBOX  ›" if shop else ("READY  ›" if net == "guest" else "CHOOSE TRACK  ›")), "cta", 16.0 if ph else 19.0, Vector4(14, 10, 14, 10) if ph else Vector4(20, 10, 20, 10))
 	nxt.pressed.connect(func():
 		if net == "guest":
 			net_ready.emit()
@@ -2005,7 +2023,7 @@ func _garage() -> Control:
 	match g_tab:
 		"kart", "car", "bike":
 			var dense := g_tab == "car"
-			grid.columns = 4 if dense else 3
+			grid.columns = (3 if dense else 2) if ph else (4 if dense else 3)
 			for i in (I["bodies"] as Array).size():
 				var bd: Dictionary = I["bodies"][i]
 				var cat := "bike" if bool(bd.get("bike", false)) else ("car" if bool(bd.get("car", false)) else "kart")
@@ -2034,7 +2052,7 @@ func _garage() -> Control:
 		"wheel", "glider":
 			var list: Array = I["wheels"] if g_tab == "wheel" else I["gliders"]
 			var key := "w" if g_tab == "wheel" else "g"
-			grid.columns = 3
+			grid.columns = 2 if ph else 3
 			for i in list.size():
 				var pd: Dictionary = list[i]
 				var c2 := _part_card(String(pd["name"]), pd["st"], i == int(build[key]), false)
@@ -2051,7 +2069,7 @@ func _garage() -> Control:
 			var cp: Dictionary = list[int(build[key])]
 			desc = "[b][color=#fff4dc]%s.[/color][/b] %s" % [cp["name"], cp["desc"]]
 		"colour":
-			grid.columns = 5
+			grid.columns = 4 if ph else 5
 			var paints: Array = I["paints"]
 			var pn: Array = I["paintNames"]
 			for i in paints.size():
@@ -2080,7 +2098,7 @@ func _garage() -> Control:
 			_style_shop(outer)
 			sc.add_child(outer)
 		"theme":
-			grid.columns = 3
+			grid.columns = 2 if ph else 3
 			var bid := String(I["bodies"][int(build["b"])]["id"])
 			var cur_t := String(build.get("t", ""))
 			var all_l := KartBuilder.list_for(bid, cur_t)
@@ -3257,7 +3275,7 @@ func _show_modal(kind: String) -> void:
 	var root := _screen_root()
 	m.add_child(scroll_wrap(root))
 	# centred column: the web's sheets are 760 CSS px wide (Records and Awards use the whole width)
-	var widths := {"how": 760.0, "set": 760.0, "tips": 760.0, "mp": 560.0, "netlog": 760.0, "lb": 760.0, "lbname": 600.0, "cbname": 560.0}
+	var widths := {"how": 760.0, "set": 760.0, "tips": 760.0, "mp": 560.0, "netlog": 760.0, "lb": 760.0, "lbname": 600.0, "cbname": 560.0, "gfx": 700.0}
 	var row := HBoxContainer.new()
 	root.add_child(row)
 	var v := vbox(14)
@@ -3279,7 +3297,7 @@ func _show_modal(kind: String) -> void:
 		sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		sp.size_flags_stretch_ratio = 0.5
 		v.add_child(sp)
-	var titles := {"how": "How to play", "rec": "Records", "ach": "Achievements", "set": "Settings", "tips": "Best setup", "mp": "Play with friends", "netlog": "Network log", "lb": lb_title, "lbname": "Pick a username", "cbname": "Name this combo"}
+	var titles := {"how": "How to play", "rec": "Records", "ach": "Achievements", "set": "Settings", "tips": "Best setup", "mp": "Play with friends", "netlog": "Network log", "lb": lb_title, "lbname": "Pick a username", "cbname": "Name this combo", "gfx": "Graphics test"}
 	var head := hbox(14)
 	var tl := label(String(titles.get(kind, "")).to_upper(), f_disp, 44.0, CHEESE, SAUCE_DARK, Vector2(0, 4))
 	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL

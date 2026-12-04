@@ -1,0 +1,334 @@
+extends Node
+## Settings > Graphics > Test my phone (the owner, 2026-12-04: "add a graphics test for mobile to pick the best settings for your
+## phone ... after the graphics test give me a downloadable file with the results on it that i can upload to you so you can
+## attempt to optimize the issues").
+##
+## The computer drives your kart on the track that is loaded while the game tries five set-ups, heaviest first, measuring each
+## for a few seconds: frame rate, the slowest frames, the graphics chip's and the processor's time, what is drawn and the memory
+## used. It keeps the best-looking set-up that holds a steady 60 frames a second (your frame-rate setting is left as it was),
+## saves a results file (in the Files app: On My iPhone > Crust Rush) and shows what it found. The track is built again when the
+## quality changes, so the models' detail is measured too. Stop puts everything back as it was.
+## Loaded by its path (a fresh checkout has no class list yet).
+
+var main: Node
+const STEPS := [
+	[2, 1.0, "Ultra · 100%"],
+	[1, 1.0, "Balanced · 100%"],
+	[1, 0.85, "Balanced · 85%"],
+	[1, 0.75, "Balanced · 75%"],
+	[0, 0.67, "Fast · 67%"],
+]
+const SETTLE := 2.5    # seconds after a change before measuring (the first frames build things)
+const MEASURE := 5.0
+const GOOD_AVG := 57.0
+const GOOD_LOW := 50.0   # the slowest 5% of frames (the slowest 1% is mostly one-off hitches: a shader built the first time something shows)
+
+var running := false
+var last := {}           # the last test: {"text", "file", "pick", "rows", ...}
+var _stop := false
+var _ms: Array = []      # this step's frame times (ms)
+var _gpu: Array = []
+var _cpu: Array = []
+var _measuring := false
+var _layer: CanvasLayer = null
+var _lbl: Label = null
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+func _process(dt: float) -> void:
+	if not _measuring:
+		return
+	if main.kart != null:
+		main.kart.ai["auto"] = true   # (the computer drives your kart while it measures)
+	_ms.append(dt * 1000.0)
+	var rid: RID = get_viewport().get_viewport_rid()
+	_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(rid))
+	_cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(rid))
+
+
+func run() -> void:
+	if running:
+		return
+	running = true
+	_stop = false
+	var saved := {"q": main.quality, "res": main.res_scale, "fps": main.fps_cap}
+	var map0: String = main.map_id
+	var rid: RID = get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(rid, true)
+	Engine.max_fps = 0
+	_overlay()
+	var rows: Array = []
+	var built_q := -1
+	var t0 := Time.get_ticks_msec()
+	for i in STEPS.size():
+		if _stop:
+			break
+		var st: Array = STEPS[i]
+		_say("Testing graphics  %d of %d  ·  %s" % [i + 1, STEPS.size(), st[2]])
+		main.quality = int(st[0])
+		main.res_scale = float(st[1])
+		if int(st[0]) != built_q:
+			# the track again at this quality (its models' detail is chosen as it is built)
+			await main._with_loading("Testing your phone…", map0)
+			if not main.load_map(map0):
+				break
+			main.loading.visible = false
+			main._start_race({})
+			main.state = "race"
+			main.race.state = "race"
+			main.hud_race.visible = true
+			built_q = int(st[0])
+		main._apply_res()
+		main._apply_quality()
+		Engine.max_fps = 0
+		await get_tree().create_timer(SETTLE, true, false, true).timeout
+		if _stop:
+			break
+		_ms.clear()
+		_gpu.clear()
+		_cpu.clear()
+		_measuring = true
+		await get_tree().create_timer(MEASURE, true, false, true).timeout
+		_measuring = false
+		var r := _summary(_ms, _gpu, _cpu)
+		r["label"] = st[2]
+		r["quality"] = st[0]
+		r["res"] = st[1]
+		r["draw_calls"] = Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+		r["objects"] = Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)
+		r["primitives"] = Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+		r["video_mem_mb"] = snappedf(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, 0.1)
+		r["texture_mem_mb"] = snappedf(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0, 0.1)
+		r["ram_mb"] = snappedf(OS.get_static_memory_usage() / 1048576.0, 0.1)
+		rows.append(r)
+	RenderingServer.viewport_set_measure_render_time(rid, false)
+	_measuring = false
+	if _layer != null:
+		_layer.queue_free()
+		_layer = null
+	var stopped := _stop or rows.size() < STEPS.size()
+	# the pick: the first (best-looking) set-up that holds 60 steadily; none: the lightest
+	var pick := -1
+	if not stopped:
+		for i in rows.size():
+			if float(rows[i]["fps_avg"]) >= GOOD_AVG and float(rows[i]["fps_low5"]) >= GOOD_LOW:
+				pick = i
+				break
+		if pick < 0:
+			pick = rows.size() - 1
+	if pick >= 0:
+		main.quality = int(rows[pick]["quality"])
+		main.res_scale = float(rows[pick]["res"])
+	else:
+		main.quality = int(saved["q"])
+		main.res_scale = float(saved["res"])
+	main.fps_cap = int(saved["fps"])
+	main._apply_display()
+	main._save_settings()
+	last = _report(rows, pick, stopped, map0, (Time.get_ticks_msec() - t0) / 1000.0)
+	running = false
+	main._to_menu("")
+	main.menu.visible = true
+	main.menu.show_modal("gfx")
+
+
+func stop() -> void:
+	_stop = true
+
+
+static func _pct(a: Array, p: float) -> float:
+	if a.is_empty():
+		return 0.0
+	var s := a.duplicate()
+	s.sort()
+	return float(s[clampi(int(round((s.size() - 1) * p)), 0, s.size() - 1)])
+
+
+static func _avg(a: Array) -> float:
+	if a.is_empty():
+		return 0.0
+	var t := 0.0
+	for v in a:
+		t += float(v)
+	return t / a.size()
+
+
+func _summary(ms: Array, gpu: Array, cpu: Array) -> Dictionary:
+	var tot := 0.0
+	for v in ms:
+		tot += float(v)
+	var worst := ms.duplicate()
+	worst.sort()
+	worst.reverse()
+	var n1 := maxi(1, int(ms.size() * 0.01))
+	var w1 := _avg(worst.slice(0, n1))
+	var n5 := maxi(1, int(ms.size() * 0.05))
+	var w5 := _avg(worst.slice(0, n5))
+	return {
+		"frames": ms.size(),
+		"fps_avg": snappedf(ms.size() / maxf(0.001, tot / 1000.0), 0.1),
+		"fps_low1": snappedf(1000.0 / maxf(0.001, w1), 0.1),
+		"fps_low5": snappedf(1000.0 / maxf(0.001, w5), 0.1),
+		"ms_avg": snappedf(_avg(ms), 0.01),
+		"ms_p50": snappedf(_pct(ms, 0.5), 0.01),
+		"ms_p95": snappedf(_pct(ms, 0.95), 0.01),
+		"ms_p99": snappedf(_pct(ms, 0.99), 0.01),
+		"ms_max": snappedf(_pct(ms, 1.0), 0.01),
+		"gpu_ms_avg": snappedf(_avg(gpu), 0.01),
+		"gpu_ms_p95": snappedf(_pct(gpu, 0.95), 0.01),
+		"cpu_ms_avg": snappedf(_avg(cpu), 0.01),
+		"cpu_ms_p95": snappedf(_pct(cpu, 0.95), 0.01),
+		"over_16ms": ms.filter(func(v): return float(v) > 16.7).size(),
+		"over_33ms": ms.filter(func(v): return float(v) > 33.4).size(),
+	}
+
+
+func _report(rows: Array, pick: int, stopped: bool, map0: String, secs: float) -> Dictionary:
+	var dev := {
+		"model": OS.get_model_name(),
+		"os": OS.get_name() + " " + OS.get_version(),
+		"cpu": OS.get_processor_name(),
+		"cores": OS.get_processor_count(),
+		"gpu": RenderingServer.get_video_adapter_name(),
+		"gpu_vendor": RenderingServer.get_video_adapter_vendor(),
+		"renderer": RenderingServer.get_current_rendering_method() + " / " + RenderingServer.get_current_rendering_driver_name(),
+		"ram_gb": snappedf(float(OS.get_memory_info().get("physical", 0)) / 1073741824.0, 0.1),
+		"screen": "%dx%d @ %d Hz" % [DisplayServer.screen_get_size().x, DisplayServer.screen_get_size().y, int(DisplayServer.screen_get_refresh_rate())],
+		"window": "%dx%d" % [DisplayServer.window_get_size().x, DisplayServer.window_get_size().y],
+		"scale": DisplayServer.screen_get_scale(),
+		"phone_tier": main.phone_tier(),
+	}
+	var build := Menu.build_info()
+	var when := Time.get_datetime_string_from_system(false, true)
+	var lines := PackedStringArray()
+	lines.append("CRUST RUSH GRAPHICS TEST")
+	lines.append("%s · %s · track %s · %.0f s%s" % [when, build, map0, secs, " · STOPPED EARLY" if stopped else ""])
+	lines.append("")
+	lines.append("Device: %s · %s · %s (%d cores) · %s %s · %s · %.1f GB · screen %s · window %s · scale %.1f · tier %d" % [dev["model"], dev["os"], dev["cpu"], dev["cores"], dev["gpu_vendor"], dev["gpu"], dev["renderer"], dev["ram_gb"], dev["screen"], dev["window"], dev["scale"], dev["phone_tier"]])
+	lines.append("")
+	lines.append("%-17s %6s %6s %6s %7s %7s %7s %7s %6s %7s %7s" % ["Set-up", "fps", "1%low", "5%low", "ms p95", "ms max", "GPU ms", "CPU ms", "draws", "VRAM MB", "RAM MB"])
+	for i in rows.size():
+		var r: Dictionary = rows[i]
+		lines.append("%-17s %6.1f %6.1f %6.1f %7.2f %7.2f %7.2f %7.2f %6d %7.1f %7.1f%s" % [String(r["label"]).replace("·", "-"), r["fps_avg"], r["fps_low1"], r["fps_low5"], r["ms_p95"], r["ms_max"], r["gpu_ms_avg"], r["cpu_ms_avg"], int(r["draw_calls"]), r["video_mem_mb"], r["ram_mb"], "   <- picked" if i == pick else ""])
+	lines.append("")
+	if pick >= 0:
+		lines.append("Picked: %s (frame rate setting left as it was)." % rows[pick]["label"])
+	else:
+		lines.append("Stopped before the end: your settings are as they were.")
+	var data := {"when": when, "build": build, "track": map0, "seconds": secs, "stopped": stopped, "device": dev, "rows": rows, "pick": pick}
+	lines.append("")
+	lines.append("--- data (for Claude) ---")
+	lines.append(JSON.stringify(data, "  "))
+	var text := "\n".join(lines)
+	var file := _save(text, when)
+	return {"text": text, "file": file, "pick": pick, "rows": rows, "stopped": stopped}
+
+
+## the results file: in the app's Documents folder, which the Files app shows (On My iPhone > Crust Rush); CR_GFX_DIR for the tests
+func _save(text: String, when: String) -> String:
+	var dir := OS.get_environment("CR_GFX_DIR")
+	if dir == "":
+		dir = OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS) if OS.has_feature("mobile") else ""
+	if dir == "":
+		dir = OS.get_user_data_dir()
+	DirAccess.make_dir_recursive_absolute(dir)
+	var stamp := when.replace("-", "").replace(":", "").replace(" ", "-").left(13)
+	var path := dir.path_join("crust-rush-graphics-test-%s.txt" % stamp)
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return ""
+	f.store_string(text)
+	f.close()
+	return path
+
+
+func _overlay() -> void:
+	_layer = CanvasLayer.new()
+	_layer.layer = 95
+	add_child(_layer)
+	var M = main.menu
+	var pc: PanelContainer = M.panel(M.glass(14.0, Vector4(16, 8, 10, 8)))
+	pc.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	pc.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	pc.position.y = M.z(70)
+	var h: HBoxContainer = M.hbox(12)
+	pc.add_child(h)
+	_lbl = M.label("Testing graphics", M.f_bold, 15.0, Color("#fff4dc"))
+	_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	h.add_child(_lbl)
+	var b: Button = M.button("Stop", "ghost", 14.0, Vector4(14, 6, 14, 6))
+	b.pressed.connect(stop)
+	h.add_child(b)
+	_layer.add_child(pc)
+
+
+func _say(t: String) -> void:
+	if _lbl != null:
+		_lbl.text = t
+
+
+## Settings' row: what the test does, and the last result
+func settings_row() -> Control:
+	var M = main.menu
+	var cr: HBoxContainer = M.hbox(20)
+	var cv: VBoxContainer = M.vbox(2)
+	cv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cv.add_child(M.label("Test my phone", M.f_bold, 16.0, Color("#fff4dc")))
+	var d := "About a minute: the computer drives while the game tries each quality and resolution, then keeps the best that runs smoothly and saves a results file."
+	if not last.is_empty() and int(last.get("pick", -1)) >= 0:
+		d += " Last test picked " + String(last["rows"][int(last["pick"])]["label"]) + "."
+	cv.add_child(M.para(d, 13.0, Color("#c2a58c"), 420.0))
+	cr.add_child(cv)
+	var b: Button = M.button("Run test", "cta", 14.0, Vector4(16, 8, 16, 8))
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.pressed.connect(run)
+	cr.add_child(b)
+	return cr
+
+
+## the results window
+func results_panel() -> Control:
+	var M = main.menu
+	var v: VBoxContainer = M.vbox(10)
+	if last.is_empty():
+		v.add_child(M.para("No test yet.", 15.0, Color("#c2a58c"), 520.0))
+		return v
+	var rows: Array = last["rows"]
+	var pick := int(last["pick"])
+	var head := "Stopped before the end: your settings are as they were." if pick < 0 else ("Your phone runs best on %s. That is set now; change anything in Settings > Graphics." % String(rows[pick]["label"]))
+	v.add_child(M.para(head, 15.0, Color("#fff4dc"), 600.0))
+	var g := GridContainer.new()
+	g.columns = 5
+	g.add_theme_constant_override("h_separation", M.zi(18))
+	g.add_theme_constant_override("v_separation", M.zi(4))
+	for t in ["Set-up", "Frame rate", "Slowest 5%", "Graphics chip", ""]:
+		g.add_child(M.label(t.to_upper(), M.f_bold, 11.0, Color("#c2a58c")))
+	for i in rows.size():
+		var r: Dictionary = rows[i]
+		var col := Color("#f7c948") if i == pick else Color("#fff4dc")
+		g.add_child(M.label(String(r["label"]), M.f_semi, 14.0, col))
+		g.add_child(M.label("%d fps" % int(round(float(r["fps_avg"]))), M.f_semi, 14.0, col))
+		g.add_child(M.label("%d fps" % int(round(float(r["fps_low5"]))), M.f_semi, 14.0, col))
+		g.add_child(M.label("%.1f ms" % float(r["gpu_ms_avg"]), M.f_semi, 14.0, col))
+		g.add_child(M.label("✓ picked" if i == pick else "", M.f_bold, 13.0, Color("#7fe07a")))
+	v.add_child(g)
+	var where := "Results saved: Files app > On My iPhone > Crust Rush > " + String(last["file"]).get_file() if String(last["file"]) != "" else "The results file could not be saved; use Copy results."
+	if not OS.has_feature("mobile") and String(last["file"]) != "":
+		where = "Results saved: " + String(last["file"])
+	v.add_child(M.para(where + " Send it to Claude to tune the game for your phone.", 13.0, Color("#c2a58c"), 600.0))
+	var row: HBoxContainer = M.hbox(10)
+	var cp: Button = M.button("Copy results", "ghost", 15.0, Vector4(16, 10, 16, 10))
+	cp.pressed.connect(func():
+		DisplayServer.clipboard_set(String(last["text"]))
+		cp.text = "Copied")
+	row.add_child(cp)
+	var again: Button = M.button("Test again", "ghost", 15.0, Vector4(16, 10, 16, 10))
+	again.pressed.connect(func():
+		M.close_modal()
+		run())
+	row.add_child(again)
+	v.add_child(row)
+	return v

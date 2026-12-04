@@ -22,6 +22,10 @@ var was_sc := {}
 
 
 func _ready() -> void:
+	# the same race every run: a fixed seed for the game's dice (item boxes, the computer drivers), so a pass or a fail is the
+	# code's and not the luck of the draw. CR_SEED picks another race.
+	var sd := OS.get_environment("CR_SEED")
+	seed(int(sd) if sd != "" else 4242)
 	main = load("res://scenes/main.tscn").instantiate()
 	main.auto_drive = true
 	add_child(main)

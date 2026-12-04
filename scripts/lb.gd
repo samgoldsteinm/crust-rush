@@ -303,6 +303,7 @@ func name_panel() -> Control:
 		else:
 			say.call("Taken: try another" if String(res[2]).find("taken") >= 0 else "Cannot reach the leaderboard right now. Try again later.", "bad"))
 	row.add_child(ok)
+	ed.text_submitted.connect(func(_t): ok.pressed.emit())   # (Enter, or the phone keyboard's return key: Save)
 	v.add_child(row)
 	# the same username on another device
 	v.add_child(M.section_label("Already have a username on another device?"))
@@ -335,5 +336,6 @@ func name_panel() -> Control:
 			say.call("Welcome back, " + name_, "ok")
 			flush())
 	crow.add_child(cb)
+	ced.text_submitted.connect(func(_t): cb.pressed.emit())
 	v.add_child(crow)
 	return v

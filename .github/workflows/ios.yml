@@ -131,6 +131,9 @@ jobs:
           pb GCSupportsControllerUserInteraction bool true
           pb CADisableMinimumFrameDurationOnPhone bool true
           pb ITSAppUsesNonExemptEncryption bool false
+          # the app's Documents folder shows in the Files app (On My iPhone > Crust Rush): the graphics test's results file
+          pb UIFileSharingEnabled bool true
+          pb LSSupportsOpeningDocumentsInPlace bool true
           /usr/libexec/PlistBuddy -c "Print" "$plist" | head -60
 
       - name: Sign and send to TestFlight

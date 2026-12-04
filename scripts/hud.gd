@@ -258,6 +258,15 @@ func tick(dt: float) -> void:
 	var vs := get_viewport_rect().size
 	# like the browser's device-pixel ratio: the screen's scale setting (96 dpi = 1)
 	s = clampf(float(DisplayServer.screen_get_dpi()) / 96.0, 1.0, 3.0) if DisplayServer.get_name() != "headless" else 1.0
+	# a phone: its points, over the game's own scaling of the screen (the 1280 x 720 layout stretched to fit). Taking the phone's
+	# density (3) alone read a 956 x 440 iPhone as 521 x 240, and drew everything in the race (the hit and ability messages, the
+	# pedals) nearly twice its size. CR_DPR shows a phone's HUD on a PC, for the screenshots. A PC is as it was.
+	var dpr_env := OS.get_environment("CR_DPR")
+	if OS.has_feature("mobile") or dpr_env != "":
+		var ws := Vector2(DisplayServer.window_get_size())
+		var dpr := float(dpr_env) if dpr_env != "" else DisplayServer.screen_get_scale()
+		if ws.x > 1.0 and dpr > 0.0:
+			s = clampf(dpr * vs.x / ws.x, 0.5, 4.0)
 	W = vs.x / s
 	H = vs.y / s
 	_place_texts()

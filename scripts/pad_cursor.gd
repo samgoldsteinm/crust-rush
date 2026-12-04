@@ -81,7 +81,150 @@ func ui_up() -> bool:
 	return false
 
 
+# ---- touch scrolling (iPhone). Godot's scroll areas only follow a finger that lands on empty space: every button takes the touch
+# for itself, so a list made of buttons (driver select, the garage, Settings) could not be dragged. Here a finger that moves
+# mostly up or down scrolls the list it started on, whatever it landed on; the button under it is let go, so lifting the finger
+# does not press it; a flick keeps it gliding. A finger that barely moves is still a tap.
+var _t_sc: ScrollContainer = null   # the list under the finger
+var _t_from := Vector2.ZERO
+var _t_start := 0.0
+var _t_on := false                  # the finger is scrolling it
+var _t_no := false                  # it went sideways first (a slider): not a scroll
+var _t_vel := 0.0
+var _t_us := 0
+var _fl_sc: ScrollContainer = null  # gliding after a flick
+var _fl_v := 0.0
+var _fl_y := 0.0
+# Enter in a text box (the phone keyboard's return key): the lists around it are kept where they were
+var _keep: Array = []
+
+
+func _touch_scroll(ev: InputEvent) -> bool:
+	if ev is InputEventMouseButton:
+		var mb := ev as InputEventMouseButton
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return false
+		if mb.pressed:
+			_fl_sc = null
+			_t_on = false
+			_t_no = false
+			_t_vel = 0.0
+			_t_from = mb.position
+			_t_sc = _scroll_at(mb.position)
+			if _t_sc != null:
+				_t_start = float(_t_sc.scroll_vertical)
+			return false
+		var was := _t_on
+		if was and _t_sc != null and is_instance_valid(_t_sc) and absf(_t_vel) > 120.0:
+			_fl_sc = _t_sc
+			_fl_v = clampf(_t_vel, -6000.0, 6000.0)
+			_fl_y = float(_t_sc.scroll_vertical)
+		_t_on = false
+		_t_sc = null
+		if was:
+			_let_go(true)   # the button the finger is over is not pressed
+		return was
+	var mm := ev as InputEventMouseMotion
+	if _t_sc == null or not is_instance_valid(_t_sc) or not _t_sc.is_visible_in_tree() or (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) == 0:
+		return false
+	var d := mm.position - _t_from
+	var now := Time.get_ticks_usec()
+	if not _t_on:
+		if _t_no:
+			return false
+		var vs := get_viewport().get_visible_rect().size
+		var dz := maxf(8.0, minf(vs.x, vs.y) * 0.022)
+		if absf(d.x) > dz and absf(d.x) > absf(d.y):
+			_t_no = true
+			return false
+		if absf(d.y) <= dz:
+			return false
+		_t_on = true
+		_t_from = mm.position
+		_t_start = float(_t_sc.scroll_vertical)
+		_t_us = now
+		_let_go(false)
+	_t_sc.scroll_vertical = int(round(_t_start - (mm.position.y - _t_from.y)))
+	var dt := float(now - _t_us) / 1000000.0
+	_t_us = now
+	if dt > 0.0005:
+		_t_vel = lerpf(_t_vel, -mm.relative.y / dt, 0.45)
+	return true
+
+
+## the list under a point: the innermost one that can scroll, in the topmost window of the menus
+func _scroll_at(p: Vector2) -> ScrollContainer:
+	var best: ScrollContainer = null
+	var stack: Array = [get_tree().root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is CanvasItem and not (n as CanvasItem).visible:
+			continue
+		if n is ScrollContainer:
+			var sc := n as ScrollContainer
+			var bar := sc.get_v_scroll_bar()
+			if sc.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED and bar.max_value - bar.page > 1.0 				and sc.get_global_rect().has_point(p) and not (bar.visible and bar.get_global_rect().has_point(p)):
+				best = sc
+		var kids := n.get_children()
+		kids.reverse()
+		stack.append_array(kids)
+	# something else drawn over the list (a window on top) has the touch: leave it alone
+	var fo := get_viewport().gui_get_focus_owner()
+	if best != null and fo != null and fo.is_visible_in_tree() and fo.get_global_rect().has_point(p) and not best.is_ancestor_of(fo) and not fo.is_ancestor_of(best):
+		return null
+	return best
+
+
+## the button under the finger lets go without being pressed: the pointer leaves it (and, at the end, is lifted away from it)
+func _let_go(up: bool) -> void:
+	var e: InputEvent
+	if up:
+		var b := InputEventMouseButton.new()
+		b.button_index = MOUSE_BUTTON_LEFT
+		b.pressed = false
+		e = b
+	else:
+		var m := InputEventMouseMotion.new()
+		m.button_mask = MOUSE_BUTTON_MASK_LEFT
+		e = m
+	var far := Vector2(-4000, -4000)
+	(e as InputEventMouse).position = far
+	(e as InputEventMouse).global_position = far
+	e.device = 7   # (not the touch's own: this handler leaves it alone)
+	Input.parse_input_event(e)
+
+
+func _glide(dt: float) -> void:
+	if _fl_sc == null:
+		return
+	if not is_instance_valid(_fl_sc) or not _fl_sc.is_visible_in_tree():
+		_fl_sc = null
+		return
+	_fl_y += _fl_v * dt
+	var before := _fl_sc.scroll_vertical
+	_fl_sc.scroll_vertical = int(round(_fl_y))
+	_fl_v *= exp(-dt * 3.2)
+	if absf(_fl_v) < 40.0 or (_fl_sc.scroll_vertical == before and absf(_fl_v * dt) >= 1.0):
+		_fl_sc = null
+
+
 func _input(ev: InputEvent) -> void:
+	if (ev is InputEventMouseButton or ev is InputEventMouseMotion) and ev.device == InputEvent.DEVICE_ID_EMULATION:
+		if ev is InputEventMouseMotion:
+			pos = (ev as InputEventMouseMotion).position
+		if _touch_scroll(ev):
+			get_viewport().set_input_as_handled()
+		return
+	if ev is InputEventKey and (ev as InputEventKey).pressed and ((ev as InputEventKey).keycode == KEY_ENTER or (ev as InputEventKey).keycode == KEY_KP_ENTER):
+		var fo := get_viewport().gui_get_focus_owner()
+		if fo is LineEdit:
+			_keep.clear()
+			var n: Node = fo.get_parent()
+			while n != null:
+				if n is ScrollContainer:
+					_keep.append([n, (n as ScrollContainer).scroll_vertical])
+				n = n.get_parent()
+			_hold_scroll.call_deferred(4)
 	if ev is InputEventScreenTouch or ev is InputEventScreenDrag:
 		_pad = false          # a finger on the screen: the arrow goes away until the controller is used again
 		_show_arrow()
@@ -133,8 +276,21 @@ func _button(down: bool) -> void:
 	Input.parse_input_event(e)
 
 
+## puts the lists back where they were for a few frames after Enter in a text box (the keyboard going away let the screen jump)
+func _hold_scroll(frames: int) -> void:
+	for k in _keep:
+		if is_instance_valid(k[0]):
+			(k[0] as ScrollContainer).scroll_vertical = int(k[1])
+	if frames > 0:
+		await get_tree().process_frame
+		_hold_scroll(frames - 1)
+	else:
+		_keep.clear()
+
+
 func _process(dt: float) -> void:
 	_since_click += dt
+	_glide(dt)
 	_show_arrow()
 	if not ui_up():
 		return

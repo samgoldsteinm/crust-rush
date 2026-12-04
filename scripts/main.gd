@@ -6,6 +6,7 @@ extends Node3D
 ## Z/Q/V second item, Shift/B keep an item behind, F look back, P or Esc pause, F11 full screen.
 ## Controller: left stick or d-pad, RT gas, LT drift, A/LB first item, B/RB second item, X look back, Start pause.
 
+const LoadingView := preload("res://scripts/loading_view.gd")   # (by its file: a fresh checkout has no class list yet)
 const BUILTIN_DIR := "res://assets/track"   # Hawaiian Bay ships inside the game; the other tracks sit in a "maps" folder
 const ROSTER_JSON := "res://assets/kart/roster.json"
 const ITEMS_SCENE := "res://assets/items/items.glb"
@@ -85,6 +86,7 @@ var spd_fx := 0.0
 var cull_list: Array = []    # {node, rect: Rect2 in ground x/z}
 var cull_t := 0.0
 var auto_drive := false      # set by the tests: the computer drives the player's kart
+var gfx: Node                # Settings > Graphics > Test my phone (scripts/gfx_test.gd)
 var paused := false
 var time := 0.0
 var last_lap := 1
@@ -210,29 +212,21 @@ func _ready() -> void:
 		_fit_window.call_deferred(true)
 	# On a phone, put a loading screen up and let it be drawn before the heavy loading below: iOS closes an app that
 	# takes about 20 seconds to show its first picture, and the first launches (building the shaders) took longer.
+	# The loading screen goes up first and is drawn before the heavy loading below: iOS closes an app that takes about 20 seconds to
+	# show its first picture (the first launches, building the shaders, took longer), and on a PC it beats a blank window.
+	# (Not in the tests, where main is not the scene's root.)
 	var boot_layer: CanvasLayer = null
-	if is_phone and not auto_drive and not skip_menu:
+	var boot: LoadingView = null
+	if not auto_drive and not skip_menu and get_parent() == get_tree().root and DisplayServer.get_name() != "headless":
 		set_process(false)
 		set_physics_process(false)
 		set_process_input(false)
 		boot_layer = CanvasLayer.new()
 		boot_layer.layer = 100
-		var bg := ColorRect.new()
-		bg.color = Color(0.086, 0.047, 0.035, 1)
-		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		boot_layer.add_child(bg)
-		var lbl := Label.new()
-		lbl.text = "CRUST RUSH
-
-Loading…"
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		lbl.add_theme_font_size_override("font_size", 28)
-		lbl.add_theme_color_override("font_color", Color(1, 0.957, 0.863))
-		lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		boot_layer.add_child(lbl)
+		boot = LoadingView.new()
+		boot_layer.add_child(boot)
 		add_child(boot_layer)
-		for i in 3:
+		for i in 2:
 			await RenderingServer.frame_post_draw
 	scan_maps()
 	if map_id == "":
@@ -248,8 +242,16 @@ Loading…"
 		roster = JSON.parse_string(f.get_as_text())
 	_new_cpu_builds()
 	_build_post()
+	if boot != null:
+		boot.set_text("Rolling out the dough…")
+		boot.set_progress(0.25)
+		await RenderingServer.frame_post_draw
 	if not load_map(map_id):
 		return
+	if boot != null:
+		boot.set_text("Adding the toppings…")
+		boot.set_progress(0.7)
+		await RenderingServer.frame_post_draw
 	_load_items()
 	fx = Fx.new()
 	add_child(fx)
@@ -281,7 +283,10 @@ Loading…"
 		set_process(true)
 		set_physics_process(true)
 		set_process_input(true)
+		boot.set_text("Out of the oven!")
+		boot.done()
 		# (kept up one more frame so the menu's first, slowest picture is drawn behind it)
+		await RenderingServer.frame_post_draw
 		await RenderingServer.frame_post_draw
 		boot_layer.queue_free()
 
@@ -2428,6 +2433,7 @@ func _build_hud() -> void:
 	ip_edit.add_theme_font_size_override("font_size", 22)
 	ip_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ip_edit.custom_minimum_size = Vector2(0, 54)
+	ip_edit.text_submitted.connect(func(_t): _menu_join())
 	row.add_child(ip_edit)
 	var jb := Button.new()
 	jb.text = "Join"
@@ -2513,6 +2519,12 @@ func _build_hud() -> void:
 	add_child(lb)
 	menu.modal_builders["lb"] = lb.board_panel
 	menu.modal_builders["lbname"] = lb.name_panel
+	# Settings > Graphics > Test my phone (scripts/gfx_test.gd)
+	gfx = preload("res://scripts/gfx_test.gd").new()
+	gfx.name = "GfxTest"
+	gfx.main = self
+	add_child(gfx)
+	menu.modal_builders["gfx"] = gfx.results_panel
 	menu.lb_open.connect(func(mid, mname, c): lb.open_board(mid, mname, c))
 	if not auto_drive:
 		get_tree().create_timer(2.5).timeout.connect(func():
@@ -2599,6 +2611,11 @@ func _fit_window(startup: bool) -> void:
 	if OS.has_feature("mobile") or OS.has_feature("web") or DisplayServer.get_name() == "headless":
 		return
 	var w := get_window()
+	var cw := OS.get_environment("CR_WIN")   # (tests: CR_WIN=1434x660 is an iPhone 17 Pro Max's shape, for the phone screenshots)
+	if cw != "":
+		w.mode = Window.MODE_WINDOWED
+		w.size = Vector2i(int(cw.get_slice("x", 0)), int(cw.get_slice("x", 1)))
+		return
 	var scr := _window_screen(w)
 	if fs_on:
 		w.borderless = false
@@ -5227,7 +5244,7 @@ func _menu_preview_map(id: String) -> void:
 	_preview_busy = true
 	while _preview_want != "" and _preview_want != map_id and state == "menu":
 		var want := _preview_want
-		await _with_loading("Loading " + String(_map_info(want).get("name", want)) + "…")
+		await _with_loading("Preheating the oven…", want)
 		if state != "menu":
 			break
 		if load_map(want):
@@ -5312,11 +5329,15 @@ func _menu_go(o: Dictionary) -> void:
 
 func _race_on(id: String) -> void:
 	if id != map_id:
-		await _with_loading("Loading " + String(_map_info(id).get("name", id)) + "…")
+		await _with_loading("Preheating the oven…", id)
 		if not load_map(id):
 			loading.visible = false
 			_to_menu("Couldn't load that track.")
 			return
+		# the bar full for a moment before the race shows
+		(loading as LoadingView).set_text("Ready!")
+		(loading as LoadingView).done()
+		await RenderingServer.frame_post_draw
 	loading.visible = false
 	if net_role == "host":
 		_net_start()
@@ -5326,8 +5347,21 @@ func _race_on(id: String) -> void:
 		_start_race({})
 
 
-func _with_loading(text: String) -> void:
-	(loading.get_meta("txt") as Label).text = text
+func _with_loading(text: String, id := "") -> void:
+	var lv := loading as LoadingView
+	if lv != null:
+		lv.set_text(text)
+		# a track: its name over its picture, and the mode above it (web #raceLd)
+		var nm := String(_map_info(id).get("name", id)) if id != "" else ""
+		var sub := ""
+		if id != "" and menu != null:
+			for m in Menu.MODES:
+				if m[0] == String(sel.get("mode", "")):
+					sub = String(m[1])
+		lv.set_track(nm, sub, menu._shot(id, "h") if id != "" and menu != null else null)
+		lv.set_progress(0.15)
+	else:
+		(loading.get_meta("txt") as Label).text = text
 	loading.visible = true
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -5335,24 +5369,7 @@ func _with_loading(text: String) -> void:
 
 ## the web's loading screen: logo, spinning pizza, the oven bar
 func _loading_screen() -> Control:
-	var c := ColorRect.new()
-	c.color = Color("#1a0d08")
-	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var v := VBoxContainer.new()
-	v.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 18)
-	v.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	v.grow_vertical = Control.GROW_DIRECTION_BOTH
-	c.add_child(v)
-	var lg := menu.logo("CRUST RUSH", 62.0)
-	lg.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(lg)
-	var t := menu.label("Firing up the oven…", menu.f_med, 13.0, Color("#c2a58c"))
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t)
-	c.set_meta("txt", t)
-	return c
+	return LoadingView.new()   # (scripts/loading_view.gd: the web's #loader and #raceLd)
 
 
 ## Play with friends (PC to PC): host or join, the address, who has joined, start
@@ -5629,6 +5646,9 @@ func _settings_panel() -> Control:
 	var on_off := [["1", "On"], ["0", "Off"]]
 	match set_tab:
 		"graphics":
+			if Menu.phone_menu():
+				c.add_child(menu.section_label("Your phone"))
+				c.add_child(gfx.settings_row())
 			c.add_child(menu.section_label("Graphics"))
 			c.add_child(_set_rows([
 				["Quality", "Ultra: every racer and building in high detail, ambient occlusion, shadows across the whole view, 4x anti-aliasing and bloom. Balanced: lighter shadows and no ambient occlusion. Fast: the lightest, for older laptops.", "q", [["0", "Fast"], ["1", "Balanced"], ["2", "Ultra"]], str(quality)],
