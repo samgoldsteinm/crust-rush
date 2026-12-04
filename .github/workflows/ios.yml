@@ -102,9 +102,10 @@ jobs:
           set -euo pipefail
           # the tracks go in a "maps" folder inside the app, next to the game (main.gd maps_dirs)
           cp -R maps build/ios/maps && rm -f build/ios/maps/.gdignore
-          gem install --user-install xcodeproj --no-document > /dev/null
+          export GEM_HOME="$RUNNER_TEMP/gems"
+          export GEM_PATH="$GEM_HOME:$(gem env gempath)"
+          gem install xcodeproj --no-document > /dev/null
           ruby -e '
-            Gem.paths = { "GEM_HOME" => Gem.user_dir, "GEM_PATH" => Gem.user_dir }
             require "xcodeproj"
             p = Xcodeproj::Project.open("build/ios/CrustRush.xcodeproj")
             t = p.targets.find { |x| x.name == "CrustRush" } || p.targets.first
