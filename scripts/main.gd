@@ -179,6 +179,32 @@ func _ready() -> void:
 	if not auto_drive and not skip_menu:
 		_load_settings()
 		_fit_window.call_deferred(true)
+	# On a phone, put a loading screen up and let it be drawn before the heavy loading below: iOS closes an app that
+	# takes about 20 seconds to show its first picture, and the first launches (building the shaders) took longer.
+	var boot_layer: CanvasLayer = null
+	if is_phone and not auto_drive and not skip_menu:
+		set_process(false)
+		set_physics_process(false)
+		set_process_input(false)
+		boot_layer = CanvasLayer.new()
+		boot_layer.layer = 100
+		var bg := ColorRect.new()
+		bg.color = Color(0.086, 0.047, 0.035, 1)
+		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		boot_layer.add_child(bg)
+		var lbl := Label.new()
+		lbl.text = "CRUST RUSH
+
+Loading…"
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 28)
+		lbl.add_theme_color_override("font_color", Color(1, 0.957, 0.863))
+		lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		boot_layer.add_child(lbl)
+		add_child(boot_layer)
+		for i in 3:
+			await RenderingServer.frame_post_draw
 	scan_maps()
 	if map_id == "":
 		map_id = OS.get_environment("CR_MAP")
@@ -222,6 +248,13 @@ func _ready() -> void:
 		_start_race({})
 	else:
 		_to_menu("")
+	if boot_layer != null:
+		set_process(true)
+		set_physics_process(true)
+		set_process_input(true)
+		# (kept up one more frame so the menu's first, slowest picture is drawn behind it)
+		await RenderingServer.frame_post_draw
+		boot_layer.queue_free()
 
 
 # ---------------------------------------------------------------- world
