@@ -188,9 +188,9 @@ static func phone_defaults() -> Array:
 		2:
 			return [1, 0.85, 120]    # shadows and glow, 85%, the ProMotion screen's full 120 Hz
 		1:
-			return [1, 0.75, 60]
+			return [1, 0.75, 0]      # (0: no cap, as fast as the screen shows; Settings > Frame rate caps it)
 		_:
-			return [0, 0.67, 60]     # as before: no shadows, 67%, 60
+			return [0, 0.67, 0]      # no shadows, 67%
 
 
 func _ready() -> void:
