@@ -1,23 +1,36 @@
-# Builds an unsigned iPhone app (.ipa) on a GitHub macOS machine, so no Mac is needed.
-# Sign and install it from Windows with a sideloading tool (e.g. Sideloadly) and your Apple ID.
+# Builds the iPhone app from the PC game (this same Godot project) on a GitHub Mac, with every track, and sends it
+# to TestFlight. No Mac needed at home.
+#
+# With these four Actions secrets set on the repository it signs the app and uploads it:
+#   APPLE_TEAM_ID       the 10-character Team ID (developer.apple.com > Account > Membership details)
+#   ASC_KEY_ID          an App Store Connect API key's Key ID (Users and Access > Integrations > Team Keys, role Admin)
+#   ASC_ISSUER_ID       the Issuer ID shown above that list of keys
+#   ASC_KEY_P8          the whole text of the key's AuthKey_XXXX.p8 file
+# Without them it still builds, unsigned, and keeps the .ipa as an artifact (a check that the build works).
 name: iPhone build
 
 on:
-  workflow_dispatch:   # paused: start it by hand from the Actions tab
+  workflow_dispatch:   # run by hand from the Actions tab (or: gh workflow run ios.yml --ref godot)
+
+permissions:
+  contents: read
 
 jobs:
   ios:
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       GODOT_VERSION: "4.7.2"
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
     steps:
       - uses: actions/checkout@v4
 
       # Godot 4.7's iPhone engine links against the iOS 26 SDK, so use the newest Xcode on the machine.
       - name: Use the newest Xcode
         run: |
-          ls -d /Applications/Xcode_*.app
           x=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           echo "Using $x"
           sudo xcode-select -s "$x/Contents/Developer"
@@ -34,28 +47,120 @@ jobs:
           dest="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
           mkdir -p "$dest"
           mv templates/* "$dest/"
-          ls "$dest" | head
 
-      - name: Import the project's assets
-        run: ./Godot.app/Contents/MacOS/Godot --headless --path . --import 2>&1 | tail -30 || true
+      - name: Fetch the tracks, garage, soundtrack and textures (the "maps" release, as the PC build)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p maps && touch maps/.gdignore
+          gh release download maps -R "$GITHUB_REPOSITORY" -p 'map-*.zip' -D "$RUNNER_TEMP/maps_zip" || true
+          for z in "$RUNNER_TEMP"/maps_zip/*.zip; do [ -f "$z" ] && unzip -q -o "$z" -d maps; done
+          ls maps; du -sh maps
+          if gh release download maps -R "$GITHUB_REPOSITORY" -p 'garage.zip' -D "$RUNNER_TEMP/garage_zip"; then
+            mkdir -p assets && unzip -q -o "$RUNNER_TEMP/garage_zip/garage.zip" -d assets
+          fi
+          if gh release download maps -R "$GITHUB_REPOSITORY" -p 'music.zip' -D "$RUNNER_TEMP/music_zip"; then
+            mkdir -p assets && unzip -q -o "$RUNNER_TEMP/music_zip/music.zip" -d assets
+          fi
+          if gh release download maps -R "$GITHUB_REPOSITORY" -p 'hd.zip' -D "$RUNNER_TEMP/hd_zip"; then
+            mkdir -p assets/hd/cc0 && unzip -q -o -j "$RUNNER_TEMP/hd_zip/hd.zip" -d assets/hd/cc0
+          fi
+          python3 -c "import numpy, PIL" 2> /dev/null || pip3 install -q --break-system-packages numpy pillow || true
+          python3 tools/hd_ground.py maps || echo "::warning::ground maps not made"
+
+      - name: The WebRTC add-on, if it has an iPhone library
+        run: |
+          url="https://github.com/godotengine/webrtc-native/releases/download/1.2.2-stable/godot-extension-webrtc_native.zip"
+          if curl -fsSL -o "$RUNNER_TEMP/webrtc.zip" "$url" \
+            && echo "98e9446921740d995bd9ca1be48798dc3c2ceed51e044a25ce18b3cff11f56e5  $RUNNER_TEMP/webrtc.zip" | shasum -a 256 -c -; then
+            unzip -q -o "$RUNNER_TEMP/webrtc.zip" -d .
+            cat addons/webrtc_native/*.gdextension || true
+            if ! grep -qi '^ios' addons/webrtc_native/*.gdextension; then
+              echo "::warning::the WebRTC add-on has no iPhone library: online play uses the relay"
+              rm -rf addons/webrtc_native
+            fi
+          fi
+
+      - name: Import the project
+        run: |
+          ./Godot.app/Contents/MacOS/Godot --headless --path . --import 2>&1 | tee import.log | tail -30 || true
+          if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Compile Error" import.log; then echo "::error::script errors"; exit 1; fi
 
       - name: Export the Xcode project
         run: |
           set -euo pipefail
+          echo "{\"build\": \"${GITHUB_SHA::8}\", \"date\": \"$(date -u +%Y-%m-%d)\"}" > assets/build.json
+          if [ -n "$APPLE_TEAM_ID" ]; then
+            sed -i '' "s/^application\/app_store_team_id=.*/application\/app_store_team_id=\"$APPLE_TEAM_ID\"/" export_presets.cfg
+          fi
           mkdir -p build/ios
           ./Godot.app/Contents/MacOS/Godot --headless --path . --export-release "iOS" build/ios/CrustRush.ipa 2>&1 | tail -40
           ls -la build/ios
 
-      - name: Mark it as a game and allow 120 Hz
+      - name: Put the tracks in the app, number the build, and fill in the App Store details
         run: |
           set -euo pipefail
+          # the tracks go in a "maps" folder inside the app, next to the game (main.gd maps_dirs)
+          cp -R maps build/ios/maps && rm -f build/ios/maps/.gdignore
+          gem install --user-install xcodeproj --no-document > /dev/null
+          ruby -e '
+            Gem.paths = { "GEM_HOME" => Gem.user_dir, "GEM_PATH" => Gem.user_dir }
+            require "xcodeproj"
+            p = Xcodeproj::Project.open("build/ios/CrustRush.xcodeproj")
+            t = p.targets.find { |x| x.name == "CrustRush" } || p.targets.first
+            ref = p.main_group.new_reference("maps")
+            ref.last_known_file_type = "folder"
+            t.resources_build_phase.add_file_reference(ref)
+            p.save
+            puts "maps folder added to #{t.name}"'
           plist=$(find build/ios -maxdepth 2 -name "*-Info.plist" | head -1)
           echo "Patching $plist"
-          /usr/libexec/PlistBuddy -c "Add :LSApplicationCategoryType string public.app-category.games" "$plist" || /usr/libexec/PlistBuddy -c "Set :LSApplicationCategoryType public.app-category.games" "$plist"
-          /usr/libexec/PlistBuddy -c "Add :GCSupportsGameMode bool true" "$plist" || true
-          /usr/libexec/PlistBuddy -c "Add :CADisableMinimumFrameDurationOnPhone bool true" "$plist" || true
+          pb() { /usr/libexec/PlistBuddy -c "Add :$1 $2 $3" "$plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :$1 $3" "$plist"; }
+          pb CFBundleVersion string "$GITHUB_RUN_NUMBER"
+          pb LSApplicationCategoryType string public.app-category.racing-games
+          pb GCSupportsGameMode bool true
+          pb GCSupportsControllerUserInteraction bool true
+          pb CADisableMinimumFrameDurationOnPhone bool true
+          pb ITSAppUsesNonExemptEncryption bool false
+          /usr/libexec/PlistBuddy -c "Print" "$plist" | head -60
 
-      - name: Build the app (unsigned, Release)
+      - name: Sign and send to TestFlight
+        if: env.ASC_KEY_ID != ''
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+          auth=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          cd build/ios
+          xcodebuild -project CrustRush.xcodeproj -scheme CrustRush -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/CrustRush.xcarchive" \
+            "${auth[@]}" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            CODE_SIGN_IDENTITY="Apple Development" PROVISIONING_PROFILE_SPECIFIER="" PROVISIONING_PROFILE="" \
+            archive 2>&1 | tail -60
+          [ -d "$RUNNER_TEMP/CrustRush.xcarchive" ] || { echo "::error::archive failed"; exit 1; }
+          cat > "$RUNNER_TEMP/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          EOF
+          set +e
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/CrustRush.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" \
+            "${auth[@]}" 2>&1 | tee export.log | tail -40
+          rc=${PIPESTATUS[0]}
+          rm -f "$key"
+          [ "$rc" = 0 ] || { echo "::error::upload failed"; exit 1; }
+          echo "Sent build $GITHUB_RUN_NUMBER to App Store Connect; it shows in TestFlight after Apple's processing (10-30 min)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build the app unsigned (no App Store Connect key set)
+        if: env.ASC_KEY_ID == ''
         run: |
           set -euo pipefail
           cd build/ios
@@ -63,13 +168,14 @@ jobs:
             -sdk iphoneos -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             CONFIGURATION_BUILD_DIR="$PWD/out" build 2>&1 | tail -40
-          mkdir -p Payload
-          cp -R out/CrustRush.app Payload/
+          ls out/CrustRush.app/maps
+          du -sh out/CrustRush.app
+          mkdir -p Payload && cp -R out/CrustRush.app Payload/
           zip -qry "$GITHUB_WORKSPACE/CrustRush.ipa" Payload
-          ls -la "$GITHUB_WORKSPACE/CrustRush.ipa"
 
       - uses: actions/upload-artifact@v4
+        if: env.ASC_KEY_ID == ''
         with:
           name: CrustRush-iPhone
           path: CrustRush.ipa
-          retention-days: 30
+          retention-days: 14
