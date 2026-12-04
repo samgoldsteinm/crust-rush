@@ -28,6 +28,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # a pasted ID can carry a stray space or line break: drop them
+      - name: Tidy the App Store Connect IDs
+        run: |
+          for v in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID; do
+            echo "$v=$(printf '%s' "${!v}" | tr -d '[:space:]')" >> "$GITHUB_ENV"
+          done
+
       # Godot 4.7's iPhone engine links against the iOS 26 SDK, so use the newest Xcode on the machine.
       - name: Use the newest Xcode
         run: |
