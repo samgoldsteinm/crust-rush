@@ -1151,7 +1151,7 @@ func _badge(c: Vector2, txt: String, col: Color) -> void:
 func _draw_special(btn: float, top: float) -> void:
 	# the Special (ability) button and the Rear (look back) button, top left
 	var size := btn * 0.95
-	var x := maxf(8.0, btn * 0.12) + 16.0
+	var x := _left_x(btn)
 	var y := 12.0 + top
 	var c := Vector2(x + size / 2.0, y + size / 2.0)
 	# web .abtn: the driver's face, a charge ring in the ability's colour (conic, from the top), lit up when ready
@@ -1338,8 +1338,23 @@ func pedal_rect(side: int) -> Rect2:
 func special_rect() -> Rect2:
 	var btn := _btn()
 	var size := btn * 0.95
-	var x := maxf(8.0, btn * 0.12) + 16.0
+	var x := _left_x(btn)
 	return Rect2(Vector2(x, 12.0 + _special_top(_hud_top())) * s, Vector2(size, size) * s)
+
+
+## the Rear button (hold to look back), under the Special button
+func rear_rect() -> Rect2:
+	var btn := _btn()
+	var size := btn * 0.95
+	return Rect2(Vector2(_left_x(btn), 12.0 + _special_top(_hud_top()) + size + 20.0) * s, Vector2(size, btn * 0.62) * s)
+
+
+## the Special and Rear buttons' left edge: on a phone with a camera cut-out (the Dynamic Island, about 37 points into the
+## screen held sideways) both move right together, clear of it (the owner, 2026-12-04: Rear was a little under it)
+func _left_x(btn: float) -> float:
+	var x := maxf(8.0, btn * 0.12) + 16.0
+	var ins := Menu.safe_insets(get_viewport_rect().size).x / s
+	return x + maxf(0.0, ins - 40.0)
 
 
 ## (pc74) the Special button's top: in Sandbox below the place's read-out (64 + 76 + a gap), else the usual

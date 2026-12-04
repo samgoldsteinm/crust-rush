@@ -42,8 +42,9 @@ static func build(parent: Node3D, T: TrackData) -> int:
 	var mesh := SphereMesh.new()
 	mesh.radius = 3.95
 	mesh.height = 7.9
-	mesh.radial_segments = 32
-	mesh.rings = 16
+	var phone := OS.has_feature("mobile")
+	mesh.radial_segments = 20 if phone else 32   # (phone: about 400 triangles a ball instead of 1100, same round look at kart distance)
+	mesh.rings = 10 if phone else 16
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.38

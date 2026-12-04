@@ -2261,6 +2261,8 @@ func _prepare_track(root: Node) -> void:
 		var cell_name := String(mi.get_parent().name) if mi.get_parent() else ""
 		if nm.find("_d_") >= 0 or nm.ends_with("_d") or cell_name.ends_with("_d"):
 			var bb := mi.global_transform * mi.get_aabb()
+			if is_phone:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # (small clutter: its shadows cost the phone a whole extra pass of 600k triangles)
 			cull_list.append({"node": mi, "rect": Rect2(bb.position.x, bb.position.z, bb.size.x, bb.size.z), "vis": true})
 
 
@@ -2609,6 +2611,7 @@ func _apply_res() -> void:
 	else:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	vp.msaa_3d = _msaa()
+	vp.mesh_lod_threshold = 2.0 if is_phone else 1.0   # (phone: karts and drivers swap to their lighter shapes a little sooner)
 	vp.scaling_3d_scale = res_scale
 	vp.fsr_sharpness = 0.25 if sharpen_on else 2.0
 	btn_res.text = "Resolution: %d%%" % int(round(res_scale * 100.0))
@@ -4472,6 +4475,8 @@ func _input_state() -> Dictionary:
 		var z: String = touches[k]
 		if z == "pedal":
 			brake = true
+		elif z == "look":
+			look = true
 		elif z == "l":
 			l = true
 		elif z == "r":
@@ -4752,6 +4757,10 @@ func _input(ev: InputEvent) -> void:
 func _zone(p: Vector2) -> String:
 	if hud.pedal_rect(0).has_point(p) or hud.pedal_rect(1).has_point(p):
 		return "pedal"
+	if state == "race" and hud.rear_rect().has_point(p):
+		return "look"   # (held: the camera looks back, as the web's Rear button)
+	if hud.special_rect().has_point(p) or hud.item_rect(1).has_point(p) or hud.item_rect(2).has_point(p) or hud.pause_rect().has_point(p):
+		return "btn"    # a button (its tap is the mouse click): not steering as well
 	return "l" if p.x < get_viewport().get_visible_rect().size.x * 0.5 else "r"
 
 

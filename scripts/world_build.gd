@@ -315,6 +315,8 @@ func _prepare_track(root: Node) -> void:
 		var cell_name := String(mi.get_parent().name) if mi.get_parent() else ""
 		if nm.find("_d_") >= 0 or nm.ends_with("_d") or cell_name.ends_with("_d"):
 			var bb := gx * mi.get_aabb()
+			if OS.has_feature("mobile"):
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # (phone: small clutter casts no shadow)
 			cull_list.append({"node": mi, "rect": Rect2(bb.position.x, bb.position.z, bb.size.x, bb.size.z), "vis": true})
 
 
