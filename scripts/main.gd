@@ -262,7 +262,7 @@ func _ready() -> void:
 	add_child(sfx)
 	music = Music.new()
 	add_child(music)
-	music.on = music_on
+	music.on = music_on and not own_music
 	music.level = music_level
 	_build_hud()
 	_apply_display()
@@ -5731,6 +5731,24 @@ func _settings_panel() -> Control:
 				["Music", "A different soundtrack on every track, four that take turns on the menus.", "music", on_off, "1" if music_on else "0"],
 				["Music volume", "How loud the soundtrack sits under the engine and effects.", "mvol", {"lo": 0, "hi": 100, "step": 5, "fmt": "%d%%", "mul": 0.01}, music_level],
 			]))
+			# your own music over the game: Apple Music right here on the iPhone, Spotify and YouTube Music a tap away
+			c.add_child(menu.section_label("Your own music"))
+			c.add_child(_set_rows([
+				["Use my own music", "Turns the game's soundtrack off so your own music plays over the race; engine and effects stay on. Comes on by itself when you play something below.", "own", on_off, "1" if own_music else "0"],
+			]))
+			if AppleMusic.available():
+				c.add_child(AppleMusic.Card.new(menu, _own_music_on))
+			var om := menu.hbox(10)
+			om.add_child(menu.label("Other apps", menu.f_bold, 15.0, Color("#fff4dc")))
+			for oa in [["spotify", "Open Spotify"], ["ytmusic", "Open YouTube Music"]]:
+				var ob := menu.button(String(oa[1]), "ghost", 14.0, Vector4(14, 8, 14, 8))
+				var which := String(oa[0])
+				ob.pressed.connect(func():
+					_own_music_on()
+					AppleMusic.open_app(which))
+				om.add_child(ob)
+			c.add_child(om)
+			c.add_child(menu.para("Start a playlist there and come back: it keeps playing under the race. Volume is your phone's buttons." if is_phone else "Opens the website, or the app if you have it; it plays alongside the race.", 12.5, Color("#c2a58c"), 720.0))
 		"gameplay":
 			c.add_child(menu.section_label("Gameplay"))
 			c.add_child(_set_rows([
@@ -6139,6 +6157,7 @@ func _reset_settings() -> void:
 	shake_on = true
 	ghost_on = true
 	music_on = true
+	own_music = false
 	music_level = 0.45
 	if music != null:
 		music.on = true
@@ -6155,6 +6174,19 @@ var set_tab := "graphics"
 var music: Music
 var music_on := true
 var music_level := 0.45
+var own_music := false    # Settings > Sound > Use my own music: the game's soundtrack stays off, its sounds stay on
+
+
+## (Settings > Sound) playing your own music: Apple Music from the card, or Spotify / YouTube Music opened from here
+func _own_music_on() -> void:
+	if own_music:
+		return
+	own_music = true
+	if music != null:
+		music.on = false
+	_save_settings()
+	if menu != null and menu.modal_kind == "set":
+		menu.show_modal("set")
 var shadows_on := true
 var pc_plus := true       # Settings > PC extras
 var web: WebNet           # cross-play with the browser version (a room code)
@@ -6313,7 +6345,11 @@ func _apply_setting(key: String, val: String) -> void:
 		"music":
 			music_on = val == "1"
 			if music != null:
-				music.on = music_on
+				music.on = music_on and not own_music
+		"own":
+			own_music = val == "1"
+			if music != null:
+				music.on = music_on and not own_music
 		"mvol":
 			music_level = float(val)
 			if music != null:
@@ -6456,7 +6492,7 @@ func _save_settings() -> void:
 	cf.set_value("gfx", "res", res_scale)
 	cf.set_value("snd", "vol", sfx_vol)
 	cf.set_value("snd", "level", snd_level)
-	for k2 in ["shadows_on", "pc_plus", "hd_on", "ao_on", "light_mode", "ssr_on", "marks_on", "grade_on", "sharpen_on", "mblur_on", "dof_on", "scenery", "fps_counter", "cam_far", "cam_fp", "cam_d", "curs", "shake_on", "ghost_on", "item_set", "music_on", "music_level", "look", "fs_on", "net_name"]:
+	for k2 in ["shadows_on", "pc_plus", "hd_on", "ao_on", "light_mode", "ssr_on", "marks_on", "grade_on", "sharpen_on", "mblur_on", "dof_on", "scenery", "fps_counter", "cam_far", "cam_fp", "cam_d", "curs", "shake_on", "ghost_on", "item_set", "music_on", "own_music", "music_level", "look", "fs_on", "net_name"]:
 		cf.set_value("opt", k2, get(k2))
 	cf.set_value("opt", "stats_on", KartBuilder.stats_on)
 	Keys.save_to(cf)
@@ -6493,7 +6529,7 @@ func _load_settings() -> void:
 			fps_cap = int(pd[2])
 	sfx_vol = float(cf.get_value("snd", "vol", 1.0))
 	snd_level = float(cf.get_value("snd", "level", 1.0))
-	for k2 in ["shadows_on", "pc_plus", "hd_on", "ao_on", "light_mode", "ssr_on", "marks_on", "grade_on", "sharpen_on", "mblur_on", "dof_on", "scenery", "fps_counter", "cam_far", "cam_fp", "cam_d", "curs", "shake_on", "ghost_on", "item_set", "music_on", "music_level", "look", "fs_on", "net_name"]:
+	for k2 in ["shadows_on", "pc_plus", "hd_on", "ao_on", "light_mode", "ssr_on", "marks_on", "grade_on", "sharpen_on", "mblur_on", "dof_on", "scenery", "fps_counter", "cam_far", "cam_fp", "cam_d", "curs", "shake_on", "ghost_on", "item_set", "music_on", "own_music", "music_level", "look", "fs_on", "net_name"]:
 		var vv = cf.get_value("opt", k2, get(k2))
 		if typeof(vv) == typeof(get(k2)):
 			set(k2, vv)

@@ -15,6 +15,10 @@ run/max_fps=0
 boot_splash/bg_color=Color(0.086, 0.047, 0.035, 1)
 boot_splash/show_image=false
 
+[audio]
+
+general/ios/mix_with_others=true
+
 [display]
 
 window/size/viewport_width=1280

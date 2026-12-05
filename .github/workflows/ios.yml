@@ -110,6 +110,7 @@ jobs:
           set -euo pipefail
           # the tracks go in a "maps" folder inside the app, next to the game (main.gd maps_dirs)
           cp -R maps build/ios/maps && rm -f build/ios/maps/.gdignore
+          cp ios_native/CRMusic.m build/ios/CRMusic.m
           export GEM_HOME="$RUNNER_TEMP/gems"
           export GEM_PATH="$GEM_HOME:$(gem env gempath)"
           gem install xcodeproj --no-document > /dev/null
@@ -120,8 +121,13 @@ jobs:
             ref = p.main_group.new_reference("maps")
             ref.last_known_file_type = "folder"
             t.resources_build_phase.add_file_reference(ref)
+            # the Apple Music controls (ios_native/CRMusic.m: Settings > Sound > Your own music)
+            src = p.main_group.new_reference("CRMusic.m")
+            bf = t.source_build_phase.add_file_reference(src)
+            bf.settings = { "COMPILER_FLAGS" => "-fobjc-arc" }
+            t.add_system_framework(["MediaPlayer", "AVFoundation"])
             p.save
-            puts "maps folder added to #{t.name}"'
+            puts "maps folder and the Apple Music code added to #{t.name}"'
           plist=$(find build/ios -maxdepth 2 -name "*-Info.plist" | head -1)
           echo "Patching $plist"
           pb() { /usr/libexec/PlistBuddy -c "Add :$1 $2 $3" "$plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :$1 $3" "$plist"; }
@@ -134,6 +140,8 @@ jobs:
           # the app's Documents folder shows in the Files app (On My iPhone > Crust Rush): the graphics test's results file
           pb UIFileSharingEnabled bool true
           pb LSSupportsOpeningDocumentsInPlace bool true
+          # Settings > Sound: Apple Music's songs, playlists and what's playing (iPhone asks once, when you press Connect)
+          pb NSAppleMusicUsageDescription string "Crust Rush plays and skips your Apple Music songs and playlists from its Sound settings while you race."
           /usr/libexec/PlistBuddy -c "Print" "$plist" | head -60
 
       - name: Sign and send to TestFlight
