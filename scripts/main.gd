@@ -2140,6 +2140,16 @@ func _build_world() -> void:
 	world.add_child(rim)
 	var rd := Vector3(to_sun.x * 400.0, -300.0, to_sun.z * 400.0).normalized()
 	rim.look_at_from_position(Vector3.ZERO - rd, Vector3.ZERO, Vector3.UP)
+	# (phone) the light the ground throws back up, in the ground's colour: lights the undersides, wheel arches and the shade
+	# side of everything a little, as the PC's bounced light does (see _phone_light)
+	bounce = DirectionalLight3D.new()
+	bounce.light_color = _hex(L.get("hemiGround"), Color(0.7, 0.58, 0.48)).lerp(Color(1, 1, 1), 0.2)
+	bounce.light_energy = sun.light_energy * 0.11
+	bounce.light_specular = 0.0
+	bounce.shadow_enabled = false
+	bounce.visible = false
+	world.add_child(bounce)
+	bounce.look_at_from_position(Vector3(-to_sun.x * 0.4, -1.0, -to_sun.z * 0.4) * 100.0, Vector3.ZERO, Vector3.UP)
 
 	# the track: exported cells; clutter cells ("_d") get distance culling like the web game
 	var track := _load_gltf(String(_map_info(map_id)["dir"]).path_join(map_id + ".gltf"))
@@ -3166,7 +3176,7 @@ func _start_race(cfg: Dictionary, bg := false) -> void:
 	for k in race.karts:
 		view.add_kart(k, _kart_scene)
 	if env != null:
-		view.set_contact(not env.ssao_enabled)
+		view.set_contact(not env.ssao_enabled and not _mao_on())
 	view.build_boxes()
 	view.build_world_haz(haz_lib)
 	view.build_pads()
@@ -6335,8 +6345,9 @@ func _apply_quality() -> void:
 	if env == null or sun == null:
 		return
 	env.ssao_enabled = quality >= 2 and not is_phone and ao_on
+	_mao_show()
 	if view != null:
-		view.set_contact(not env.ssao_enabled)
+		view.set_contact(not env.ssao_enabled and not _mao_on())
 	env.glow_enabled = quality >= 1 or not is_phone
 	# (2026-11-16) SSIL off for good: a friend of the owner's on Ultra saw the picture break into spreading black squares (bad values
 	# from the screen-space effects, spread by the glow); Fast, with no SSIL or SSAO, was "fixed for the most part"
@@ -6386,7 +6397,58 @@ func _apply_quality() -> void:
 		sun.light_angular_distance = 0.0
 		sun.shadow_blur = 1.2
 	_toy_sun()
+	_phone_light()
 	vp.msaa_3d = _msaa()
+
+
+## The phone's stand-ins for what its renderer cannot do (the PC's Ultra: SSAO, bounced light, soft sunlight). On the
+## phone's Ultra: its own ambient occlusion (shaders/mobile_ao.gdshader, on the "Ambient occlusion" setting), a fill
+## light thrown back up off the ground in the ground's colour (the PC's bounced light, on "Bounced light"), and the
+## sun's shadows softening with distance from what casts them (the PC extras' soft sunlight).
+var _mao_mat: ShaderMaterial
+var bounce: DirectionalLight3D
+
+
+func _mao_on() -> bool:
+	return is_phone and quality >= 2 and ao_on
+
+
+func _mao_attach(c: Camera3D) -> void:
+	if _mao_mat == null:
+		_mao_mat = ShaderMaterial.new()
+		_mao_mat.shader = load("res://shaders/mobile_ao.gdshader")
+		_mao_mat.render_priority = -128   # first of the see-through things: glass, smoke and sparks go over it
+	var q := MeshInstance3D.new()
+	q.name = "phone_ao"
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1, 1)
+	q.mesh = qm
+	q.material_override = _mao_mat
+	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	q.custom_aabb = AABB(Vector3(-1e5, -1e5, -1e5), Vector3(2e5, 2e5, 2e5))
+	q.position = Vector3(0, 0, -1)
+	q.visible = false
+	c.add_child(q)
+
+
+func _mao_show() -> void:
+	var on := _mao_on()
+	for c in [cam, cam2]:
+		if c != null and is_instance_valid(c):
+			var q := c.get_node_or_null("phone_ao") as Node3D
+			if q != null:
+				q.visible = on
+
+
+func _phone_light() -> void:
+	if sun == null:
+		return
+	var ultra := is_phone and quality >= 2
+	if bounce != null and is_instance_valid(bounce):
+		bounce.visible = ultra and light_mode != "off"
+	if ultra and pc_plus and not toy_room_on:
+		sun.light_angular_distance = 0.25
+		sun.shadow_blur = 1.0
 
 
 ## A toy track's room: the walls and the ceiling keep the sun out, so the sun's shadows have to reach right across the
@@ -7376,6 +7438,7 @@ func _enter_tree() -> void:
 	cam.fov = 70.0
 	add_child(cam)
 	cam.current = true
+	_mao_attach(cam)
 
 
 ## the grade's per-frame settings (edge flash, boost streaks, motion blur); split screen runs it for each half
@@ -7511,6 +7574,8 @@ func _split_start() -> void:
 			sv_hud.append(holder)
 		cam2 = Camera3D.new()
 		(sv_ports[1] as SubViewport).add_child(cam2)
+		_mao_attach(cam2)
+		_mao_show()
 		post2 = ColorRect.new()
 		post2.set_anchors_preset(Control.PRESET_FULL_RECT)
 		post2.mouse_filter = Control.MOUSE_FILTER_IGNORE
