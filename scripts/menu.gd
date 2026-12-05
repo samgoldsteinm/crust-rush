@@ -75,6 +75,8 @@ var _gasp := 0.0
 var _gdrag := false
 var _gzoom := 1.0             # web gZoom: the camera's distance (1 = the normal framing, .32 right up close, 1.5 far)
 var _gzc := 1.0               # the distance eased towards _gzoom
+var _gtouch := {}             # the fingers on the garage's picture (a pinch zooms) and the last distance between two
+var _gpinch := 0.0
 var _gpitch := 0.0            # web gPitch: extra height above the usual .22 rad (dragging up and down in the inspect view)
 var _gpc := 0.0
 var _gbig := false            # web gBig: the full-screen inspect view
@@ -1991,6 +1993,28 @@ func _garage() -> Control:
 					_set_big(true)
 		elif ev is InputEventMagnifyGesture:
 			_gzoom = clampf(_gzoom / (ev as InputEventMagnifyGesture).factor, 0.32, 1.1)
+		elif ev is InputEventScreenTouch or ev is InputEventScreenDrag:
+			# (2026-12-05, the owner: "you can't use your fingers to zoom on the phone in the garage") two fingers pinch to
+			# zoom, as the web's garage does; the turning stops while they're down
+			var idx: int = ev.index
+			if ev is InputEventScreenTouch and not (ev as InputEventScreenTouch).pressed:
+				_gtouch.erase(idx)
+				_gpinch = 0.0
+			else:
+				if ev is InputEventScreenTouch and idx == 0:
+					_gtouch.clear()   # (a fresh first finger: no finger left over from before)
+					_gpinch = 0.0
+				_gtouch[idx] = ev.position
+			if _gtouch.size() >= 2:
+				var ks := _gtouch.keys()
+				var d := (_gtouch[ks[0]] as Vector2).distance_to(_gtouch[ks[1]] as Vector2)
+				if _gpinch > 0.0 and d > 1.0:
+					_gzoom = clampf(_gzoom * _gpinch / d, 0.32, 1.1)
+					if _gpinch / d < 0.97 and not _gbig:
+						_set_big(true)   # (spreading the fingers opens the close-up view, as the wheel does)
+				_gpinch = d
+				_gdrag = false
+				_gtap = Vector2(-1, -1)
 		elif ev is InputEventMouseMotion and _gdrag:
 			var mm := ev as InputEventMouseMotion
 			_grot += mm.relative.x * 0.011
@@ -2027,7 +2051,7 @@ func _garage() -> Control:
 	var hpill := PanelContainer.new()
 	hpill.add_theme_stylebox_override("panel", box([Color(20.0 / 255, 10.0 / 255, 6.0 / 255, 0.5)], 180.0, 999.0, Color(0, 0, 0, 0), 0.0, Vector4(10, 5, 10, 5)))
 	hpill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hpill.add_child(label("Drag to turn and tilt  ·  mouse wheel or left stick to zoom  ·  triggers spin  ·  B or Esc closes", f_semi, 12.0, Color(1, 0.957, 0.863, 0.75)))
+	hpill.add_child(label("Drag to turn and tilt  ·  pinch to zoom" if OS.has_feature("mobile") else "Drag to turn and tilt  ·  mouse wheel or left stick to zoom  ·  triggers spin  ·  B or Esc closes", f_semi, 12.0, Color(1, 0.957, 0.863, 0.75)))
 	var hrow := HBoxContainer.new()
 	hrow.alignment = BoxContainer.ALIGNMENT_CENTER
 	hrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3048,7 +3072,8 @@ func _garage_scene() -> void:
 		# (2026-12-05, the owner's screenshots of the web garage and the TestFlight one side by side on the iPhone: the app's
 		# walls and floor a third darker, the turntable near black. Matched to the web's, by measuring the two pictures: more
 		# fill and exposure, and the turntable's own colour (below). No cost per frame)
-		e.ambient_light_energy = 0.8
+		# (less fill than first tried: the room's reflection in the paint does more of the lighting, and the paint keeps its depth)
+		e.ambient_light_energy = 0.45
 		e.tonemap_exposure = 1.5
 	_g_exp = e.tonemap_exposure
 	env.environment = e
@@ -3080,9 +3105,10 @@ func _garage_scene() -> void:
 				(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				(mi as MeshInstance3D).layers = 2   # the rim light (car only) skips the room: it glared on the polished concrete
 			w3.add_child(room)
-		if ResourceLoader.exists("res://assets/garage_studio/studio.glb") and not _mob():
-			# (the room in the paint; not on an iPhone: the phone's renderer captures it darker, so gold and silver came out dark
-			# and dull (2026-12-04, and checked again 2026-12-05); there the studio's sky lights the paint, a little stronger)
+		if ResourceLoader.exists("res://assets/garage_studio/studio.glb"):
+			# (the room in the paint, on the phone too: without it the paint looked flat beside the PC's (the owner, 2026-12-05).
+			# The phone's renderer captures it darker, so there it's twice as strong; and relit() captures it again once the
+			# phone's shaders are ready (its first capture on the iPhone came out near black, 2026-12-04))
 			var pr := ReflectionProbe.new()
 			pr.update_mode = ReflectionProbe.UPDATE_ONCE
 			pr.size = Vector3(66.0, 15.6, 56.0)
@@ -3092,7 +3118,7 @@ func _garage_scene() -> void:
 			pr.interior = true
 			pr.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
 			pr.max_distance = 120.0
-			pr.intensity = 1.0   # (pc104: full, as the web's envMap)
+			pr.intensity = 2.0 if _mob() else 1.0   # (pc104: full, as the web's envMap)
 			pr.cull_mask = 2   # (pc104) the room only: from inside the car it caught the cabin and the driver
 			w3.add_child(pr)
 			gprobe = pr
