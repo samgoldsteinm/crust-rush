@@ -8,6 +8,9 @@ extends RefCounted
 static var _raw := ""
 static var _st := {}
 static var _watchers := 0
+static var last_q := ""          # the last Apple Music search and its songs, kept while Settings redraws
+static var results: Array = []
+static var covers := {}
 
 
 ## the iPhone app with the Apple Music code in it
@@ -78,6 +81,10 @@ class Card extends PanelContainer:
 	var _iconed: Array = []        # [button, symbol name] still waiting for its symbol
 	var _shuf_on := false
 	var _rep_mode := "off"
+	var _q: LineEdit
+	var _results: VBoxContainer
+	var _http: HTTPRequest
+	var _status := ""
 	var _list_i := 0
 	var _lists: Array = []
 	var _pos := 0.0
@@ -107,7 +114,7 @@ class Card extends PanelContainer:
 
 	func _go(cmd: String, arg := "") -> void:
 		AppleMusic.send(cmd, arg)
-		if cmd in ["play", "playlist", "pick"] or (cmd == "toggle" and not _playing):
+		if cmd in ["play", "playlist", "store"] or (cmd == "toggle" and not _playing):
 			if on_play.is_valid():
 				on_play.call()
 
@@ -124,6 +131,8 @@ class Card extends PanelContainer:
 		_rep = null
 		_list_name = null
 		_left = null
+		_q = null
+		_results = null
 		_iconed.clear()
 
 	func _build(mode: String) -> void:
@@ -195,26 +204,26 @@ class Card extends PanelContainer:
 		tr.add_child(_left)
 		pv.add_child(tr)
 		_body.add_child(pv)
-		# back 15 s, previous, play / pause, next, ahead 15 s
-		var ctl: HBoxContainer = menu.hbox(26)
-		ctl.alignment = BoxContainer.ALIGNMENT_CENTER
-		ctl.add_child(_sym("gobackward.15", "-15", 26.0, func(): AppleMusic.send("seek", str(maxf(0.0, _pos - 15.0)))))
-		ctl.add_child(_sym("backward.fill", "Previous", 34.0, func(): AppleMusic.send("prev")))
-		_play = _sym("play.fill", "Play", 40.0, func(): _go("toggle"))
+		# back 15 s, previous, play / pause, next, ahead 15 s, shuffle, repeat: the game's own buttons with Apple's
+		# symbols on them (words until the iPhone has drawn the symbols)
+		var ctl: HFlowContainer = HFlowContainer.new()
+		ctl.alignment = FlowContainer.ALIGNMENT_CENTER
+		ctl.add_theme_constant_override("h_separation", menu.zi(8))
+		ctl.add_theme_constant_override("v_separation", menu.zi(8))
+		ctl.add_child(_sym("gobackward.15", "-15s", func(): AppleMusic.send("seek", str(maxf(0.0, _pos - 15.0)))))
+		ctl.add_child(_sym("backward.fill", "Previous", func(): AppleMusic.send("prev")))
+		_play = _sym("play.fill", "Play", func(): _go("toggle"), "pill")
 		ctl.add_child(_play)
-		ctl.add_child(_sym("forward.fill", "Next", 34.0, func(): AppleMusic.send("next")))
-		ctl.add_child(_sym("goforward.15", "+15", 26.0, func(): AppleMusic.send("seek", str(_pos + 15.0))))
+		ctl.add_child(_sym("forward.fill", "Next", func(): AppleMusic.send("next")))
+		ctl.add_child(_sym("goforward.15", "+15s", func(): AppleMusic.send("seek", str(_pos + 15.0))))
+		_shuf = _sym("shuffle", "Shuffle", func(): AppleMusic.send("shuffle"))
+		_rep = _sym("repeat", "Repeat", func(): AppleMusic.send("repeat"))
+		ctl.add_child(_shuf)
+		ctl.add_child(_rep)
 		_body.add_child(ctl)
-		# shuffle and repeat: the Music app's pills, lit when on
-		var pills: HBoxContainer = menu.hbox(12)
-		_shuf = _pill("shuffle", "Shuffle", func(): AppleMusic.send("shuffle"))
-		_rep = _pill("repeat", "Repeat", func(): AppleMusic.send("repeat"))
-		pills.add_child(_shuf)
-		pills.add_child(_rep)
-		_body.add_child(pills)
-		# your playlists: step through them and play one; or pick songs in iPhone's own list
+		# your playlists: step through them and play one
 		var pl: HBoxContainer = menu.hbox(8)
-		pl.add_child(_sym("chevron.left", "<", 14.0, func(): _step_list(-1)))
+		pl.add_child(_sym("chevron.left", "<", func(): _step_list(-1)))
 		_list_name = menu.label("", menu.f_bold, 14.0, Color("#fff4dc"))
 		_list_name.custom_minimum_size.x = menu.z(170)
 		_list_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -223,81 +232,145 @@ class Card extends PanelContainer:
 		_list_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		_list_name.clip_text = true
 		pl.add_child(_list_name)
-		pl.add_child(_sym("chevron.right", ">", 14.0, func(): _step_list(1)))
-		var lb := _pill("music.note.list", "Play list", func():
+		pl.add_child(_sym("chevron.right", ">", func(): _step_list(1)))
+		pl.add_child(_sym("music.note.list", "Play list", func():
 			if _list_i < _lists.size():
-				_go("playlist", String((_lists[_list_i] as Array)[1])), true)
-		var pk := _pill("music.note", "Pick songs", func(): _go("pick"), true)
-		pl.add_child(lb)
-		pl.add_child(pk)
+				_go("playlist", String((_lists[_list_i] as Array)[1]))))
 		_body.add_child(pl)
+		# search Apple Music's whole catalogue (Apple's free iTunes search: no account or key) and play a song now or next
+		_body.add_child(menu.label("Search Apple Music", menu.f_bold, 14.0, Color("#fff4dc")))
+		var sr: HBoxContainer = menu.hbox(8)
+		_q = LineEdit.new()
+		_q.text = AppleMusic.last_q
+		_q.placeholder_text = "Song or artist"
+		_q.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_q.add_theme_font_override("font", menu.f_med)
+		_q.add_theme_font_size_override("font_size", menu.zi(15))
+		_q.add_theme_stylebox_override("normal", menu.glass(12.0, Vector4(12, 8, 12, 8)))
+		_q.add_theme_stylebox_override("focus", menu.box([Color(1, 0.957, 0.863, 0.08)], 180.0, 12.0, Color("#f7c948"), 2.0, Vector4(12, 8, 12, 8)))
+		_q.text_submitted.connect(func(_t): _search())
+		sr.add_child(_q)
+		sr.add_child(_sym("magnifyingglass", "Search", func(): _search(), "pill"))
+		_body.add_child(sr)
+		_results = menu.vbox(6)
+		_body.add_child(_results)
+		_show_results()
 		_last_raw = ""
 
-	## a bare control symbol, as the Music app's transport (words until the iPhone's symbol has loaded)
-	func _sym(name_: String, fallback: String, size_css: float, f: Callable) -> Button:
-		var b := Button.new()
-		b.text = fallback
-		b.focus_mode = Control.FOCUS_ALL
-		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		b.expand_icon = true
+	## one of the game's buttons with an Apple symbol on it instead of a word
+	func _sym(name_: String, fallback: String, f: Callable, kind := "ghost") -> Button:
+		var b: Button = menu.button(fallback, kind, 14.0, Vector4(14, 8, 14, 8))
+		b.custom_minimum_size = Vector2(menu.z(54), menu.z(40))
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.custom_minimum_size = Vector2(menu.z(size_css + 14.0), menu.z(size_css + 10.0))
-		b.add_theme_font_override("font", menu.f_bold)
-		b.add_theme_font_size_override("font_size", menu.zi(14))
-		var none := StyleBoxEmpty.new()
-		var hov := StyleBoxFlat.new()
-		hov.bg_color = Color(1, 1, 1, 0.08)
-		hov.set_corner_radius_all(menu.zi(999))
-		for st in ["normal", "disabled"]:
-			b.add_theme_stylebox_override(st, none)
-		for st in ["hover", "pressed", "hover_pressed", "focus"]:
-			b.add_theme_stylebox_override(st, hov)
-		for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color", "icon_hover_pressed_color"]:
-			b.add_theme_color_override(c, Color(1, 1, 1, 0.95))
-		b.pressed.connect(f)
-		b.set_meta("sym_px", size_css)
-		_iconed.append([b, name_])
-		return b
-
-	## a rounded pill with a symbol (shuffle, repeat), light with a dark symbol when it's on, as in the Music app
-	func _pill(name_: String, fallback: String, f: Callable, with_text := false) -> Button:
-		var b := Button.new()
-		b.text = fallback
-		b.focus_mode = Control.FOCUS_ALL
-		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		b.expand_icon = false
-		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER if not with_text else HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(menu.z(150.0 if not with_text else 0.0), menu.z(44))
-		if not with_text:
-			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_font_override("font", menu.f_bold)
-		b.add_theme_font_size_override("font_size", menu.zi(14))
-		b.add_theme_constant_override("icon_max_width", menu.zi(26 if not with_text else 20))
-		b.add_theme_constant_override("h_separation", menu.zi(8))
-		b.set_meta("with_text", with_text)
-		_pill_style(b, false)
+		b.add_theme_constant_override("icon_max_width", menu.zi(22))
+		for c in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color", "icon_hover_pressed_color"]:
+			b.add_theme_color_override(c, Color("#fff4dc"))
+		b.set_meta("kind", kind)
 		b.pressed.connect(f)
 		_iconed.append([b, name_])
 		return b
 
-	func _pill_style(b: Button, on: bool) -> void:
-		for st in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
-			var sb := StyleBoxFlat.new()
-			var a := 0.62 if on else 0.10
-			if st in ["hover", "focus", "hover_pressed"]:
-				a += 0.08
-			sb.bg_color = Color(1, 1, 1, a)
-			sb.set_corner_radius_all(menu.zi(999))
-			sb.content_margin_left = menu.z(18)
-			sb.content_margin_right = menu.z(18)
-			if st == "focus":
-				sb.draw_center = false
-				sb.border_color = Color("#f7c948")
-				sb.set_border_width_all(menu.zi(2))
-			b.add_theme_stylebox_override(st, sb)
-		var ic := Color(0.13, 0.11, 0.16) if on else Color(1, 1, 1, 0.95)
-		for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color", "icon_hover_pressed_color"]:
-			b.add_theme_color_override(c, ic)
+	## shuffle and repeat light up as the game's orange pill when they're on
+	func _lit(b: Button, on: bool) -> void:
+		var kind := "pill" if on else "ghost"
+		if String(b.get_meta("kind", "")) == kind:
+			return
+		b.set_meta("kind", kind)
+		var nb: Button = menu.button("", kind, 14.0, Vector4(14, 8, 14, 8))
+		for st in ["normal", "hover", "pressed", "hover_pressed"]:
+			b.add_theme_stylebox_override(st, nb.get_theme_stylebox(st))
+		nb.free()
+
+	## searching: the results come back as a list of songs, each with play now and play next
+	func _search() -> void:
+		var term := _q.text.strip_edges() if _q != null else ""
+		if term == "":
+			return
+		AppleMusic.last_q = term
+		if _http == null:
+			_http = HTTPRequest.new()
+			add_child(_http)
+			_http.request_completed.connect(_on_results)
+		_http.cancel_request()
+		var cc := OS.get_locale().get_slice("_", 1).left(2).to_upper()
+		if cc.length() != 2:
+			cc = "US"
+		_http.request("https://itunes.apple.com/search?media=music&entity=song&limit=10&country=%s&term=%s" % [cc, term.uri_encode()])
+		AppleMusic.results = []
+		_status = "Searching..."
+		_show_results()
+		if _q != null:
+			_q.release_focus()
+
+	func _on_results(res: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
+		var out: Array = []
+		if res == HTTPRequest.RESULT_SUCCESS and code == 200:
+			var j = JSON.parse_string(body.get_string_from_utf8())
+			if typeof(j) == TYPE_DICTIONARY:
+				for r in j.get("results", []):
+					if typeof(r) == TYPE_DICTIONARY and r.has("trackId"):
+						out.append({"id": str(int(r["trackId"])), "title": String(r.get("trackName", "")), "artist": String(r.get("artistName", "")), "art": String(r.get("artworkUrl100", ""))})
+			_status = "" if not out.is_empty() else "No songs found"
+		else:
+			_status = "Couldn't reach Apple Music. Check the connection."
+		AppleMusic.results = out
+		_show_results()
+
+	func _show_results() -> void:
+		if _results == null:
+			return
+		for c in _results.get_children():
+			c.queue_free()
+		if _status != "":
+			_results.add_child(menu.para(_status, 13.0, Color("#c2a58c"), 520.0))
+		for r in AppleMusic.results:
+			var row: HBoxContainer = menu.hbox(10)
+			var art := TextureRect.new()
+			art.custom_minimum_size = Vector2(menu.z(40), menu.z(40))
+			art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(art)
+			_cover(art, String(r["art"]))
+			var tv: VBoxContainer = menu.vbox(1)
+			tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			tv.alignment = BoxContainer.ALIGNMENT_CENTER
+			var t: Label = menu.label(String(r["title"]), menu.f_bold, 14.0, Color("#fff4dc"))
+			t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			t.clip_text = true
+			var a: Label = menu.label(String(r["artist"]), menu.f_med, 12.0, Color("#c2a58c"))
+			a.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			a.clip_text = true
+			tv.add_child(t)
+			tv.add_child(a)
+			row.add_child(tv)
+			var id := String(r["id"])
+			row.add_child(_sym("text.line.first.and.arrowtriangle.forward", "Next", func(): _go("upnext", id)))
+			row.add_child(_sym("play.fill", "Play", func(): _go("store", id), "pill"))
+			_results.add_child(row)
+		_apply_icons()
+
+	## a search result's cover, fetched once and kept for the session
+	func _cover(tr: TextureRect, url: String) -> void:
+		if url == "":
+			return
+		if AppleMusic.covers.has(url):
+			tr.texture = AppleMusic.covers[url]
+			return
+		var h := HTTPRequest.new()
+		add_child(h)
+		h.request_completed.connect(func(res: int, code: int, _hd: PackedStringArray, body: PackedByteArray):
+			h.queue_free()
+			if res != HTTPRequest.RESULT_SUCCESS or code != 200:
+				return
+			var img := Image.new()
+			if img.load_jpg_from_buffer(body) != OK and img.load_png_from_buffer(body) != OK:
+				return
+			var tx := ImageTexture.create_from_image(img)
+			AppleMusic.covers[url] = tx
+			if is_instance_valid(tr):
+				tr.texture = tx)
+		h.request(url)
 
 	func _tex(name_: String) -> Texture2D:
 		if _icons.has(name_):
@@ -327,10 +400,6 @@ class Card extends PanelContainer:
 			b.icon = t
 			if not bool(b.get_meta("with_text", false)):
 				b.text = ""
-			if b.has_meta("sym_px"):
-				var px: float = menu.z(float(b.get_meta("sym_px")))
-				b.add_theme_constant_override("icon_max_width", int(px))
-				b.expand_icon = false
 		_iconed = still
 
 	func _set_icon(b: Button, name_: String, fallback: String) -> void:
@@ -388,10 +457,10 @@ class Card extends PanelContainer:
 		_playing = String(st.get("state", "")) == "playing"
 		_set_icon(_play, "pause.fill" if _playing else "play.fill", "Pause" if _playing else "Play")
 		_shuf_on = bool(st.get("shuffle", false))
-		_pill_style(_shuf, _shuf_on)
+		_lit(_shuf, _shuf_on)
 		_rep_mode = String(st.get("repeat", "off"))
-		_set_icon(_rep, "repeat.1" if _rep_mode == "one" else "repeat", "Repeat one" if _rep_mode == "one" else "Repeat")
-		_pill_style(_rep, _rep_mode != "off")
+		_set_icon(_rep, "repeat.1" if _rep_mode == "one" else "repeat", "Repeat 1" if _rep_mode == "one" else "Repeat")
+		_lit(_rep, _rep_mode != "off")
 		if st.has("title"):
 			_title.text = String(st["title"]) if String(st["title"]) != "" else "Untitled"
 			_artist.text = String(st.get("artist", ""))
@@ -399,7 +468,7 @@ class Card extends PanelContainer:
 			_pos = float(st.get("pos", 0.0))
 		else:
 			_title.text = "Nothing playing"
-			_artist.text = "Press play, or pick a playlist or songs below"
+			_artist.text = "Press play, pick a playlist or search for a song below"
 			_dur = 0.0
 			_pos = 0.0
 		_show_time()

@@ -15,7 +15,7 @@
 #import <MediaPlayer/MediaPlayer.h>
 #include <stdlib.h>
 
-@interface CRMusic : NSObject <MPMediaPickerControllerDelegate>
+@interface CRMusic : NSObject
 @end
 
 static CRMusic *crm;
@@ -30,7 +30,8 @@ static NSDictionary *crmIcons = nil;  // Apple's own control symbols (SF Symbols
 // the Music app's control symbols for the game's Apple Music card, as white pictures the game can load
 static NSDictionary *crmMakeIcons(void) {
     NSArray *names = @[@"backward.fill", @"forward.fill", @"play.fill", @"pause.fill", @"shuffle", @"repeat", @"repeat.1",
-                       @"gobackward.15", @"goforward.15", @"chevron.left", @"chevron.right", @"music.note.list", @"music.note"];
+                       @"gobackward.15", @"goforward.15", @"chevron.left", @"chevron.right", @"music.note.list",
+                       @"magnifyingglass", @"text.line.first.and.arrowtriangle.forward"];
     NSMutableDictionary *out = [NSMutableDictionary dictionary];
     UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:56 weight:UIImageSymbolWeightSemibold];
     for (NSString *n in names) {
@@ -56,21 +57,6 @@ static NSString *crmAuth(void) {
         case MPMediaLibraryAuthorizationStatusRestricted: return @"restricted";
         default: return @"ask";
     }
-}
-
-static UIViewController *crmTop(void) {
-    UIWindow *w = nil;
-    for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
-        if (![s isKindOfClass:UIWindowScene.class]) continue;
-        for (UIWindow *x in ((UIWindowScene *)s).windows) {
-            if (x.isKeyWindow) { w = x; break; }
-        }
-        if (w == nil) w = ((UIWindowScene *)s).windows.firstObject;
-        if (w != nil) break;
-    }
-    UIViewController *vc = w.rootViewController;
-    while (vc.presentedViewController != nil) vc = vc.presentedViewController;
-    return vc;
 }
 
 @implementation CRMusic
@@ -153,39 +139,27 @@ static UIViewController *crmTop(void) {
                 [p play];
             }
         }];
-    } else if ([cmd isEqualToString:@"pick"]) {
-        [self askThen:^{ [self pick]; }];
+    } else if ([cmd isEqualToString:@"store"]) {
+        // a song found in the game's Apple Music search (its catalogue id): play it now
+        [self askThen:^{
+            [p setQueueWithStoreIDs:@[arg]];
+            [p play];
+        }];
+    } else if ([cmd isEqualToString:@"upnext"]) {
+        // ...or after the song that's playing (straight away when nothing is)
+        [self askThen:^{
+            if (p.nowPlayingItem == nil) {
+                [p setQueueWithStoreIDs:@[arg]];
+                [p play];
+            } else {
+                [p prependQueueDescriptor:[[MPMusicPlayerStoreQueueDescriptor alloc] initWithStoreIDs:@[arg]]];
+            }
+        }];
     } else if ([cmd isEqualToString:@"open"]) {
         [self openApp:arg];
     } else if ([cmd isEqualToString:@"settings"]) {
         [UIApplication.sharedApplication openURL:[NSURL URLWithString:UIApplicationOpenSettingsURLString] options:@{} completionHandler:nil];
     }
-}
-
-// the system's song picker, over the game
-- (void)pick {
-    if ([MPMediaLibrary authorizationStatus] != MPMediaLibraryAuthorizationStatusAuthorized) return;
-    UIViewController *top = crmTop();
-    if (top == nil) return;
-    MPMediaPickerController *mp = [[MPMediaPickerController alloc] initWithMediaTypes:MPMediaTypeMusic];
-    mp.delegate = self;
-    mp.allowsPickingMultipleItems = YES;
-    mp.showsCloudItems = YES;
-    mp.prompt = @"Pick songs to race to";
-    [top presentViewController:mp animated:YES completion:nil];
-}
-
-- (void)mediaPicker:(MPMediaPickerController *)mp didPickMediaItems:(MPMediaItemCollection *)col {
-    [mp dismissViewControllerAnimated:YES completion:nil];
-    if (col.count > 0) {
-        MPMusicPlayerController *p = MPMusicPlayerController.systemMusicPlayer;
-        [p setQueueWithItemCollection:col];
-        [p play];
-    }
-}
-
-- (void)mediaPickerDidCancel:(MPMediaPickerController *)mp {
-    [mp dismissViewControllerAnimated:YES completion:nil];
 }
 
 // the app itself when it's installed, its website when not
