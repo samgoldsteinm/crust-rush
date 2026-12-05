@@ -302,7 +302,7 @@ class Card extends PanelContainer:
 		var cc := OS.get_locale().get_slice("_", 1).left(2).to_upper()
 		if cc.length() != 2:
 			cc = "US"
-		_http.request("https://itunes.apple.com/search?media=music&entity=song&limit=10&country=%s&term=%s" % [cc, term.uri_encode()])
+		_http.request("https://itunes.apple.com/search?media=music&entity=song&limit=100&country=%s&term=%s" % [cc, term.uri_encode()])
 		AppleMusic.results = []
 		_status = "Searching..."
 		_show_results()
@@ -314,9 +314,35 @@ class Card extends PanelContainer:
 		if res == HTTPRequest.RESULT_SUCCESS and code == 200:
 			var j = JSON.parse_string(body.get_string_from_utf8())
 			if typeof(j) == TYPE_DICTIONARY:
+				# the same song comes back once per album it is on: keep one of each, then put the
+				# songs whose artist or title holds the words typed first (the real artist before covers)
+				var words := AppleMusic.last_q.to_lower().split(" ", false)
+				var seen := {}
+				var scored: Array = []
 				for r in j.get("results", []):
-					if typeof(r) == TYPE_DICTIONARY and r.has("trackId"):
-						out.append({"id": str(int(r["trackId"])), "title": String(r.get("trackName", "")), "artist": String(r.get("artistName", "")), "art": String(r.get("artworkUrl100", ""))})
+					if typeof(r) != TYPE_DICTIONARY or not r.has("trackId"):
+						continue
+					var title := String(r.get("trackName", ""))
+					var artist := String(r.get("artistName", ""))
+					var key := (title + "|" + artist).to_lower()
+					if seen.has(key):
+						continue
+					seen[key] = true
+					var score := 0
+					var la := artist.to_lower()
+					var lt := title.to_lower()
+					for w in words:
+						if la.contains(w):
+							score += 3
+						if lt.contains(w):
+							score += 2
+					for junk in ["kidz bop", "lullab", "rockabye", "string quartet", "karaoke", "tribute"]:
+						if la.contains(junk) or lt.contains(junk):
+							score -= 6
+					scored.append([score, scored.size(), {"id": str(int(r["trackId"])), "title": title, "artist": artist, "art": String(r.get("artworkUrl100", ""))}])
+				scored.sort_custom(func(a, b): return a[0] > b[0] or (a[0] == b[0] and a[1] < b[1]))
+				for e in scored.slice(0, 25):
+					out.append(e[2])
 			_status = "" if not out.is_empty() else "No songs found"
 		else:
 			_status = "Couldn't reach Apple Music. Check the connection."
