@@ -4810,6 +4810,9 @@ func _process(dt: float) -> void:
 		if fps_counter and _fps_t <= 0.0:
 			_fps_t = 0.25
 			fps_lbl.text = "%d fps" % Engine.get_frames_per_second()
+			# on a phone: inside the screen's safe area (past the notch and the rounded corner), not the PC's corner
+			var ins := Menu.safe_insets(get_viewport().get_visible_rect().size)
+			fps_lbl.position = Vector2(10.0 + ins.x, 5.0 + ins.y + (6.0 if ins.x > 0.0 else 0.0))
 	_menu_perf()
 	if music != null and not auto_drive:
 		music.want(map_id, "loading" if (loading != null and loading.visible) else state, paused, dt)
