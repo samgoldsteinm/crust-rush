@@ -2344,9 +2344,9 @@ func _place() -> Dictionary:
 
 
 func _restore_place(k: Dictionary) -> void:
-	# two frames: the new list has its size, so the scroll can go back to where it was
-	await get_tree().process_frame
-	await get_tree().process_frame
+	# just before the first picture of the rebuilt garage is drawn: the new list has its layout by then, so the scroll
+	# goes back before anything shows (waiting whole frames showed the list at the top for an instant, then jumping back)
+	await RenderingServer.frame_pre_draw
 	if _g_list == null or not is_instance_valid(_g_list):
 		return
 	var same := String(k.get("cat", "")) == liv_cat
@@ -2361,28 +2361,32 @@ func _restore_place(k: Dictionary) -> void:
 			if c.has_meta("gkey") and String(c.get_meta("gkey")) == key and (c as Control).is_visible_in_tree():
 				target = c as Control
 				break
-	if target == null:
-		return
-	# the list would scroll itself to the highlight on its own: hold that off, put the highlighted card back at
-	# the same spot in the window, and only scroll to it if it isn't on screen there (a favourite moved to the top)
-	_g_list.follow_focus = false
-	target.grab_focus()
-	await get_tree().process_frame
-	if not is_instance_valid(_g_list) or not is_instance_valid(target):
-		return
-	if same:
-		var lr := _g_list.get_global_rect()
-		if k.has("off") and _g_list.is_ancestor_of(target):
-			var cy := target.get_global_rect().position.y - lr.position.y + float(_g_list.scroll_vertical)
-			_g_list.scroll_vertical = int(round(cy - float(k["off"])))
+	if target != null:
+		# the list would scroll itself to the highlight on its own: hold that off, put the highlighted card back at
+		# the same spot in the window, and only scroll to it if it isn't on screen there (a favourite moved to the top)
+		_g_list.follow_focus = false
+		target.grab_focus()
+		if same:
+			var lr := _g_list.get_global_rect()
+			if k.has("off") and _g_list.is_ancestor_of(target):
+				var cy := target.get_global_rect().position.y - lr.position.y + float(_g_list.scroll_vertical)
+				_g_list.scroll_vertical = int(round(cy - float(k["off"])))
+			_place_now()
+			var cr := target.get_global_rect()
+			if cr.position.y < lr.position.y - 1.0 or cr.end.y > lr.end.y + 1.0:
+				_g_list.ensure_control_visible(target)
 		else:
-			_g_list.scroll_vertical = want
-		var cr := target.get_global_rect()
-		if cr.position.y < lr.position.y - 1.0 or cr.end.y > lr.end.y + 1.0:
 			_g_list.ensure_control_visible(target)
+	_place_now()
 	await get_tree().process_frame
 	if is_instance_valid(_g_list):
 		_g_list.follow_focus = true
+
+
+## the list moved to its new scroll now, in this picture (a scroll change on its own waits for the next frame's layout)
+func _place_now() -> void:
+	if _g_list != null and is_instance_valid(_g_list):
+		_g_list.notification(Container.NOTIFICATION_SORT_CHILDREN)
 
 
 ## a livery in or out of this body's favourites (web toggleFav)
