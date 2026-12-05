@@ -3702,7 +3702,14 @@ func _achievements() -> Control:
 		top.add_child(ct)
 	var note := label("Every achievement unlocks a reward livery. The full pattern paints onto car bodies; karts take its colours.", f_med, 13.0, MUTED)
 	note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(note)
+	# on the iPhone: the same achievements in Apple's Game Center
+	if GameCenter.available():
+		var gc: Button = button("Game Center", "ghost", 14.0, Vector4(14, 8, 14, 8))
+		gc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		gc.pressed.connect(GameCenter.show)
+		top.add_child(gc)
 	v.add_child(top)
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

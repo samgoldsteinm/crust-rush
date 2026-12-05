@@ -6,4 +6,6 @@
 <plist version="1.0"><dict>
   <!-- the big tracks and cars: iOS lets the game use more memory before it closes it -->
   <key>com.apple.developer.kernel.increased-memory-limit</key><true/>
+  <!-- Game Center: the game's achievements (ios_native/CRGame.m) -->
+  <key>com.apple.developer.game-center</key><true/>
 </dict></plist>

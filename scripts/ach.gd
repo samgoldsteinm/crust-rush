@@ -54,6 +54,7 @@ static func save() -> void:
 	if f:
 		f.store_string(JSON.stringify(d))
 	_dirty = false
+	GameCenter.sync()
 
 
 static func unlocked(id: String) -> bool:

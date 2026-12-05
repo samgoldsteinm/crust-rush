@@ -1,0 +1,16 @@
+# Make the game's achievements in App Store Connect's Game Center (tools/gamecenter_setup.py). Run by hand when the
+# achievement list in scripts/ach.gd changes; achievements already there are left alone.
+name: gamecenter
+on:
+  workflow_dispatch:
+jobs:
+  achievements:
+    runs-on: ubuntu-latest
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet "pyjwt[crypto]" requests
+      - run: python tools/gamecenter_setup.py

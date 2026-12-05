@@ -112,6 +112,7 @@ jobs:
           cp -R maps build/ios/maps && rm -f build/ios/maps/.gdignore
           cp ios_native/CRMusic.m build/ios/CRMusic.m
           cp ios_native/CRMusicSearch.swift build/ios/CRMusicSearch.swift
+          cp ios_native/CRGame.m build/ios/CRGame.m
           export GEM_HOME="$RUNNER_TEMP/gems"
           export GEM_PATH="$GEM_HOME:$(gem env gempath)"
           gem install xcodeproj --no-document > /dev/null
@@ -129,7 +130,10 @@ jobs:
             # the Music app search (ios_native/CRMusicSearch.swift, MusicKit), in Swift
             t.source_build_phase.add_file_reference(p.main_group.new_reference("CRMusicSearch.swift"))
             t.build_configurations.each { |c| c.build_settings["SWIFT_VERSION"] = "5.0" }
-            t.add_system_framework(["MediaPlayer", "AVFoundation", "MusicKit"])
+            # Game Center: the achievements (ios_native/CRGame.m)
+            gbf = t.source_build_phase.add_file_reference(p.main_group.new_reference("CRGame.m"))
+            gbf.settings = { "COMPILER_FLAGS" => "-fobjc-arc" }
+            t.add_system_framework(["MediaPlayer", "AVFoundation", "MusicKit", "GameKit"])
             p.save
             puts "maps folder and the Apple Music code added to #{t.name}"'
           plist=$(find build/ios -maxdepth 2 -name "*-Info.plist" | head -1)

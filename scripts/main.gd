@@ -210,6 +210,7 @@ func _ready() -> void:
 	if not auto_drive and not skip_menu:
 		_load_settings()
 		_fit_window.call_deferred(true)
+		GameCenter.sync()   # (iPhone) the achievements already won, to Game Center once the player is signed in
 	# On a phone, put a loading screen up and let it be drawn before the heavy loading below: iOS closes an app that
 	# takes about 20 seconds to show its first picture, and the first launches (building the shaders) took longer.
 	# The loading screen goes up first and is drawn before the heavy loading below: iOS closes an app that takes about 20 seconds to
