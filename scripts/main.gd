@@ -6432,6 +6432,12 @@ func _apply_quality() -> void:
 		sun.directional_shadow_max_distance = 300.0 if quality >= 2 else 200.0
 		sun.directional_shadow_blend_splits = false
 		sun.directional_shadow_fade_start = 0.9
+		if is_phone or OS.get_environment("CR_LODS") != "":
+			# the phone: the first 24 m (the karts round the camera) get a shadow of their own, sharp enough to have
+			# the car's shape; one shadow over the whole 300 m drew each car's as a dark smudge
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			sun.directional_shadow_split_1 = 0.08
+			sun.directional_shadow_blend_splits = true
 		sun.light_angular_distance = 0.0
 		sun.shadow_blur = 1.2
 	_toy_sun()
