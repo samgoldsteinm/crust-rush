@@ -7,6 +7,8 @@
 //   CR_GC_NATIVE  "1" once this code is in the app (scripts/game_center.gd checks it)
 //   CR_GC_CMD     from the game, one per line: "sync first_win=100,podium10=40,...", "show" (Game Center's own screen)
 //   CR_GC_STATE   "in" once signed in, "out" when not (no account, or the player said no)
+//   CR_THERMAL    how warm the phone is, as iOS reports it: 0 cool, 1 warm, 2 hot, 3 very hot (Settings > Frame rate:
+//                 Auto drops to 60 when it's warm and slipping, or hot)
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
@@ -73,6 +75,9 @@ static UIViewController *crgTop(void) {
 }
 
 - (void)tick {
+    char th[4];
+    snprintf(th, sizeof th, "%d", (int)NSProcessInfo.processInfo.thermalState);
+    setenv("CR_THERMAL", th, 1);
     const char *c = getenv("CR_GC_CMD");
     if (c == NULL || c[0] == 0) return;
     NSString *all = [NSString stringWithUTF8String:c] ?: @"";

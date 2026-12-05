@@ -407,6 +407,8 @@ func label(text: String, font: Font, size_css: float, col: Color, shadow := Colo
 	l.text = text
 	var ls := LabelSettings.new()
 	ls.font = font
+	if size_css < 13.0 and small_sheet():
+		size_css = 13.0   # (a phone's smaller Settings: nothing smaller than this, or it can't be read)
 	ls.font_size = zi(size_css)
 	ls.font_color = col
 	if shadow.a > 0.0:
@@ -440,7 +442,7 @@ func section_label(text: String) -> Control:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", zi(10))
 	var l := label(text.to_upper(), f_bold, 12.0, MUTED)
-	l.label_settings.font_size = zi(12)
+	l.label_settings.font_size = zi(13 if small_sheet() else 12)
 	h.add_child(l)
 	var ln := _Line.new()
 	ln.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3465,6 +3467,8 @@ func close_modal(keep_keys := false, swap := false) -> void:
 			(screens[k] as Control).visible = true
 		if not swap:
 			modal_kind = ""
+			if phone_menu():
+				_fit_z(cur if cur != "" else "home")   # (back to the screens' scale after a smaller sheet)
 			modal_closed.emit()
 
 
@@ -3524,9 +3528,29 @@ func show_modal(kind: String) -> void:
 			(pick as LineEdit).caret_column = (pick as LineEdit).text.length()
 
 
+## the phone's sheets that are drawn smaller than the PC's (the PC's sizes filled a phone with three rows)
+const PHONE_SMALL := ["set"]
+const PHONE_K := 0.8
+
+
+## a phone: Settings is built at a smaller scale; any other sheet, and the screens, at the normal one
+func _modal_z(kind: String) -> void:
+	if not phone_menu():
+		return
+	_fit_z(cur if cur != "" else "home")
+	if kind in PHONE_SMALL:
+		Z *= PHONE_K
+
+
+## a phone showing a smaller sheet (Settings): its header, rows and spacing are the phone's
+func small_sheet() -> bool:
+	return phone_menu() and modal_kind in PHONE_SMALL
+
+
 func _show_modal(kind: String) -> void:
 	close_modal(kind == "set", true)
 	modal_kind = kind
+	_modal_z(kind)
 	var m := Control.new()
 	m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	m.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -3542,7 +3566,7 @@ func _show_modal(kind: String) -> void:
 	root.add_child(row)
 	var v := vbox(14)
 	v.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	if widths.has(kind):
+	if widths.has(kind) and not small_sheet():
 		var l := Control.new()
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(l)
@@ -3561,10 +3585,24 @@ func _show_modal(kind: String) -> void:
 		v.add_child(sp)
 	var titles := {"how": "How to play", "rec": "Records", "ach": "Achievements", "set": "Settings", "tips": "Best setup", "mp": "Play with friends", "netlog": "Network log", "lb": lb_title, "lbname": "Pick a username", "cbname": "Name this combo", "gfx": "Graphics test"}
 	var head := hbox(14)
-	var tl := label(String(titles.get(kind, "")).to_upper(), f_disp, 44.0, CHEESE, SAUCE_DARK, Vector2(0, 4))
+	var small := small_sheet()
+	var tl := label(String(titles.get(kind, "")).to_upper(), f_disp, 26.0 if small else 44.0, CHEESE, SAUCE_DARK, Vector2(0, 3 if small else 4))
 	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(tl)
-	var done := button("DONE" if kind != "mp" else "✕", "cta" if kind != "mp" else "ghost", 19.0, Vector4(28, 10, 28, 10) if kind != "mp" else Vector4(14, 8, 14, 8))
+	var content: Control = _modal_body(kind)
+	# (a phone's smaller sheet can put its tabs in the title's row, a row of the short screen saved)
+	if small and content.has_meta("head"):
+		var hx: Control = content.get_meta("head")
+		hx.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		tl.size_flags_horizontal = Control.SIZE_FILL
+		var gap := Control.new()
+		gap.custom_minimum_size.x = z(8)
+		head.add_child(gap)
+		head.add_child(hx)
+		var fill := Control.new()
+		fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(fill)
+	var done := button("DONE" if kind != "mp" else "✕", "cta" if kind != "mp" else "ghost", 15.0 if small else 19.0, (Vector4(18, 6, 18, 6) if small else Vector4(28, 10, 28, 10)) if kind != "mp" else Vector4(14, 8, 14, 8))
 	done.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if kind == "netlog" and netlog_back != "":
 		# opened from Settings: Done goes back there
@@ -3574,7 +3612,6 @@ func _show_modal(kind: String) -> void:
 		done.pressed.connect(close_modal)
 	head.add_child(done)
 	v.add_child(head)
-	var content: Control = _modal_body(kind)
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL if kind != "mp" else Control.SIZE_SHRINK_BEGIN
 	v.add_child(content)
 	if kind == "mp":

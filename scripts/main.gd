@@ -188,7 +188,7 @@ static func phone_tier() -> int:
 static func phone_defaults() -> Array:
 	match phone_tier():
 		2:
-			return [1, 0.85, 120]    # shadows and glow, 85%, the ProMotion screen's full 120 Hz
+			return [1, 0.85, 0]      # shadows and glow, 85%, Auto: the ProMotion screen's 120 Hz, 60 once the phone warms up
 		1:
 			return [1, 0.75, 0]      # (0: no cap, as fast as the screen shows; Settings > Frame rate caps it)
 		_:
@@ -2570,8 +2570,72 @@ func _toggle_fps() -> void:
 
 
 func _apply_fps() -> void:
-	Engine.max_fps = (60 if fps_cap <= 0 else mini(60, fps_cap)) if _menu_lite else fps_cap
+	var cap := 60 if (fps_cap <= 0 and _auto60) else fps_cap
+	Engine.max_fps = (60 if cap <= 0 else mini(60, cap)) if _menu_lite else cap
 	btn_fps.text = ("Frame rate: %d" % fps_cap) if fps_cap > 0 else "Frame rate: max"
+
+
+## the phone's Auto frame rate: as fast as the screen shows (120), but 60 once the phone gets hot, or gets warm and a
+## race can't hold its frame rate. A phone pushed for 120 heats up within a minute or two and then slows itself down
+## (the frame-rate test showed 16 ms frames becoming 31); a steady 60 runs cooler and smoother than a 120 that stutters.
+## Back to 120 after two minutes cool. iOS's heat reading comes from ios_native/CRGame.m (CR_THERMAL).
+var _auto60 := false
+var _auto60_why := ""
+var _fps_hist: Array = []        # the race's frames a second, one a second, the last ten
+var _fps_hist_t := 0.0
+var _cool_t := 0.0
+
+
+func _auto_fps(dt: float) -> void:
+	if not is_phone or fps_cap != 0:
+		if _auto60:
+			_auto60 = false
+			_apply_fps()
+		return
+	var th := int(OS.get_environment("CR_THERMAL")) if OS.get_environment("CR_THERMAL") != "" else 0
+	_fps_hist_t += dt
+	if _fps_hist_t >= 1.0:
+		_fps_hist_t = 0.0
+		if state == "race" and not paused and not _auto60:
+			_fps_hist.append(Engine.get_frames_per_second())
+			if _fps_hist.size() > 10:
+				_fps_hist.pop_front()
+		elif state != "race":
+			_fps_hist.clear()
+	var avg := 0.0
+	for f in _fps_hist:
+		avg += float(f)
+	avg = avg / _fps_hist.size() if _fps_hist.size() >= 8 else 999.0
+	if not _auto60:
+		var why := ""
+		if th >= 2:
+			why = "hot"
+		elif th >= 1 and avg < 100.0:
+			why = "warm"
+		elif avg < 75.0:
+			why = "slow"
+		if why != "":
+			_auto60 = true
+			_auto60_why = why
+			_cool_t = 0.0
+			_fps_hist.clear()
+			print("frame rate: Auto now 60 (", why, ", heat ", th, ", race fps ", avg, ")")
+			_apply_fps()
+	elif _auto60_why != "slow":
+		_cool_t = _cool_t + dt if th == 0 else 0.0
+		if _cool_t > 120.0:
+			_auto60 = false
+			print("frame rate: Auto back to the screen's full rate (cool again)")
+			_apply_fps()
+
+
+func _fps_note() -> String:
+	if not is_phone:
+		return "Auto runs as fast as your monitor shows (with G-SYNC or FreeSync, up to its refresh rate), so the graphics card works flat out. A cap lets it rest between frames: 90 still feels smooth and takes a good share of the load off."
+	var now := ""
+	if fps_cap == 0 and _auto60:
+		now = " Now at 60: " + {"hot": "the phone is hot.", "warm": "the phone is warm and races were slipping below 100.", "slow": "races couldn't hold more than 75."}.get(_auto60_why, "")
+	return "Auto runs at the screen's 120 and drops to 60 when the phone warms up or a race can't keep up, which keeps it cooler and steadier." + now
 
 
 func _toggle_res() -> void:
@@ -4802,6 +4866,7 @@ func _zone(p: Vector2) -> String:
 # ---------------------------------------------------------------- drawing
 
 func _process(dt: float) -> void:
+	_auto_fps(dt)
 	if web != null:
 		web.poll()
 	_dev_frame()
@@ -5693,19 +5758,23 @@ var net_addr_last := ""
 func _settings_panel() -> Control:
 	var v := menu.vbox(12)
 	var tabs := [["graphics", "Graphics"], ["sound", "Sound"], ["gameplay", "Gameplay"], ["controls", "Controls"], ["items", "Items & specials"], ["stats", "Kart stats"], ["more", "More"]]
+	var small: bool = menu.small_sheet()
 	var th := menu.hbox(0)
 	th.add_child(menu.seg("settab", tabs, set_tab, func(k):
 		set_tab = String(k)
-		menu.show_modal("set"), 14.0, 6.0))
-	v.add_child(th)
+		menu.show_modal("set"), 15.0 if small else 14.0, 6.0))
+	if small:
+		v.set_meta("head", th)   # (menu puts the tabs in the title's row)
+	else:
+		v.add_child(th)
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(sc)
-	var card := menu.panel(menu.glass(18.0, Vector4(16, 16, 16, 16)))
+	var card := menu.panel(menu.glass(18.0, Vector4(14, 10, 14, 10) if small else Vector4(16, 16, 16, 16)))
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(card)
-	var c := menu.vbox(12)
+	var c := menu.vbox(8 if small else 12)
 	card.add_child(c)
 	var on_off := [["1", "On"], ["0", "Off"]]
 	match set_tab:
@@ -5715,9 +5784,9 @@ func _settings_panel() -> Control:
 				c.add_child(gfx.settings_row())
 			c.add_child(menu.section_label("Graphics"))
 			c.add_child(_set_rows([
-				["Quality", "Ultra: every racer and building in high detail, ambient occlusion, shadows across the whole view, 4x anti-aliasing and bloom. Balanced: lighter shadows and no ambient occlusion. Fast: the lightest, for older laptops.", "q", [["0", "Fast"], ["1", "Balanced"], ["2", "Ultra"]], str(quality)],
+				["Quality", "Ultra: the most detail, sharper shadows and reflections. Balanced: shadows and glow, lighter on the battery. Fast: no shadows, the coolest and longest-lasting." if Menu.phone_menu() else "Ultra: every racer and building in high detail, ambient occlusion, shadows across the whole view, 4x anti-aliasing and bloom. Balanced: lighter shadows and no ambient occlusion. Fast: the lightest, for older laptops.", "q", [["0", "Fast"], ["1", "Balanced"], ["2", "Ultra"]], str(quality)],
 				["Shadows", "Real-time shadows from karts and scenery.", "shadows", on_off, "1" if shadows_on else "0"],
-				["PC extras", "A step past the web game's Ultra: shadows reach more than twice as far and soften with distance like real sunlight, a little light bounces between nearby surfaces, and textures and reflections are sharper. Off matches the web game's Ultra exactly. Ultra only.", "pcx", on_off, "1" if pc_plus else "0"],
+				null if Menu.phone_menu() else ["PC extras", "A step past the web game's Ultra: shadows reach more than twice as far and soften with distance like real sunlight, a little light bounces between nearby surfaces, and textures and reflections are sharper. Off matches the web game's Ultra exactly. Ultra only.", "pcx", on_off, "1" if pc_plus else "0"],
 				["Finished models", "Trees, palms, bushes, rocks and the ground as finished models: leafy crowns that sway in the wind, bark, stone and a cheese surface with real depth. Far away, and when off, the web game's own shapes. Balanced and Ultra; applies from the next race.", "hd", on_off, "1" if hd_on else "0"],
 				["Look", "Vivid: a darker base tone with a stronger sun, deeper shadows and richer colour, so lit faces and light sources stand out. Classic: the softer, brighter balance. Applies from the next race.", "look", [["vivid", "Vivid"], ["classic", "Classic"]], look],
 				["Bounced light", "Light bounces off the road, the hills and the walls onto everything near them, so shade picks up the colour around it, the way real light does. Baked: worked out while the race loads (a few seconds), light on the frame rate. Live: worked out every frame round the camera, the heaviest. Ultra only; Baked applies from the next race.", "gi", [["off", "Off"], ["baked", "Baked"], ["live", "Live"]], light_mode],
@@ -5729,9 +5798,9 @@ func _settings_panel() -> Control:
 				["Background blur", "On the toy tracks the far side of the room goes soft, like a close-up photo of a model; the track ahead stays sharp. Ultra.", "dof", on_off, "1" if dof_on else "0"],
 				["Sharpening", "When the 3D view is drawn below screen size to hold the frame rate, a sharpening pass brings the detail back. Turn off if you prefer a softer picture.", "sharp", on_off, "1" if sharpen_on else "0"],
 				["Scenery distance", "How far away trackside props are drawn.", "scenery", [["0", "Near"], ["1", "Normal"], ["2", "Far"]], str(scenery)],
-				["Frame rate", "Auto runs as fast as your monitor shows (with G-SYNC or FreeSync, up to its refresh rate), so the graphics card works flat out. A cap lets it rest between frames: 90 still feels smooth and takes a good share of the load off.", "fps", [["0", "Auto"], ["60", "60"], ["90", "90"], ["120", "120"], ["144", "144"]], str(fps_cap)],
-				["Resolution", "Draw the 3D view smaller and scale it up for a higher frame rate. On most graphics cards AMD FSR 2 rebuilds the full-size picture (it does the anti-aliasing too): 85% looks close to full size and eases the load a lot.", "res", {"lo": 50, "hi": 100, "step": 5, "fmt": "%d%%", "mul": 0.01}, res_scale],
-				["Full screen", "F11 switches too.", "fs", on_off, "1" if DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN] else "0"],
+				["Frame rate", _fps_note(), "fps", [["0", "Auto"], ["60", "60"], ["90", "90"], ["120", "120"]] if is_phone else [["0", "Auto"], ["60", "60"], ["90", "90"], ["120", "120"], ["144", "144"]], str(fps_cap)],
+				["Resolution", "Draw the 3D view smaller and scale it up: a higher, steadier frame rate and a cooler phone. 85% looks close to full size." if Menu.phone_menu() else "Draw the 3D view smaller and scale it up for a higher frame rate. On most graphics cards AMD FSR 2 rebuilds the full-size picture (it does the anti-aliasing too): 85% looks close to full size and eases the load a lot.", "res", {"lo": 50, "hi": 100, "step": 5, "fmt": "%d%%", "mul": 0.01}, res_scale],
+				null if Menu.phone_menu() else ["Full screen", "F11 switches too.", "fs", on_off, "1" if DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN] else "0"],
 				["Frame counter", "Show frames per second in the corner, on every screen.", "fpsc", on_off, "1" if fps_counter else "0"],
 			]))
 		"sound":
@@ -6012,21 +6081,26 @@ func _controls_table() -> Control:
 		["Drift / trick in the air", Keys.list("brake"), "LT (left trigger) \u00b7 GameCube R"], ["Use first item", Keys.list("item1"), "A or LB \u00b7 GameCube A"], ["Use second item", Keys.list("item2"), "B or RB \u00b7 GameCube B"],
 		["Keep an item behind you", Keys.list("hold"), "Hold the item button"], ["Throw the item you're holding", Keys.list("item1"), "Let go of the item button"], ["Drop it behind you", Keys.list("hold") + " again", "Stick down as you let go"],
 		["Throw an item behind you", "Hold " + Keys.list("look") + ", then " + Keys.list("item1"), "Pull the left stick back as you press the item, or hold X"], ["Special ability", Keys.list("ability"), "Y"], ["Look back", "Hold " + Keys.list("look"), "Hold X"], ["Pause", Keys.list("pause") + esc, "Start / Menu"]]
+	# (a phone: no keyboard; the on-screen buttons explain themselves, so the table is the controller's)
+	var ph := Menu.phone_menu()
 	var g := GridContainer.new()
-	g.columns = 3
+	g.columns = 2 if ph else 3
 	g.add_theme_constant_override("h_separation", menu.zi(18))
-	g.add_theme_constant_override("v_separation", menu.zi(8))
-	for hcol in ["Action", "Keyboard", "Controller"]:
+	g.add_theme_constant_override("v_separation", menu.zi(6 if ph else 8))
+	for hcol in (["Action", "Controller"] if ph else ["Action", "Keyboard", "Controller"]):
 		g.add_child(menu.label(hcol.to_upper(), menu.f_bold, 11.0, Color("#c2a58c")))
 	for r in rows:
 		g.add_child(menu.label(String(r[0]), menu.f_bold, 14.0, Color("#fff4dc")))
-		var k := menu.para(String(r[1]), 13.0, Color("#c2a58c"), 220.0)
-		g.add_child(k)
-		g.add_child(menu.para(String(r[2]), 13.0, Color("#c2a58c"), 260.0))
+		if not ph:
+			g.add_child(menu.para(String(r[1]), 13.0, Color("#c2a58c"), 220.0))
+		g.add_child(menu.para(String(r[2]), 13.0, Color("#c2a58c"), 420.0 if ph else 260.0))
 	var v := menu.vbox(10)
 	v.add_child(g)
-	v.add_child(menu.para("Xbox, PlayStation, Backbone and GameCube controllers work. In menus the stick or D-pad moves, A selects and B goes back. F11 switches full screen.", 13.0, Color("#c2a58c"), 720.0))
-	v.add_child(_key_box())
+	if ph:
+		v.add_child(menu.para("Xbox, PlayStation, Backbone and GameCube controllers work. In menus the stick or D-pad moves, A selects and B goes back.", 13.0, Color("#c2a58c"), 720.0))
+	else:
+		v.add_child(menu.para("Xbox, PlayStation, Backbone and GameCube controllers work. In menus the stick or D-pad moves, A selects and B goes back. F11 switches full screen.", 13.0, Color("#c2a58c"), 720.0))
+		v.add_child(_key_box())
 	return v
 
 
@@ -6240,12 +6314,16 @@ var sfx_vol := 1.0
 
 func _set_rows(rows: Array) -> Control:
 	var v := menu.vbox(0)
+	# (a phone: Settings is drawn at a smaller scale, so the words go up a little to stay readable, and the rows sit closer)
+	var small: bool = menu.small_sheet()
 	for r in rows:
-		var h := menu.hbox(20)
-		var tv := menu.vbox(2)
+		if r == null:
+			continue
+		var h := menu.hbox(16 if small else 20)
+		var tv := menu.vbox(1 if small else 2)
 		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tv.add_child(menu.label(String(r[0]), menu.f_bold, 16.0, Color("#fff4dc")))
-		tv.add_child(menu.para(String(r[1]), 13.0, Color("#c2a58c"), 420.0))
+		tv.add_child(menu.label(String(r[0]), menu.f_bold, 17.0 if small else 16.0, Color("#fff4dc")))
+		tv.add_child(menu.para(String(r[1]), 14.0 if small else 13.0, Color("#c2a58c"), 520.0 if small else 420.0))
 		h.add_child(tv)
 		var key: String = r[2]
 		var sg: Control
@@ -6255,13 +6333,13 @@ func _set_rows(rows: Array) -> Control:
 			var mul := float(sp["mul"])
 			sg = menu.slider(float(sp["lo"]), float(sp["hi"]), float(sp["step"]), roundf(float(r[4]) / mul), String(sp["fmt"]), func(v): _apply_setting(key, str(float(v) * mul)))
 		else:
-			sg = menu.seg("set_" + key, r[3], String(r[4]), func(val): _apply_setting(key, String(val)), 15.0, 8.0)
-		sg.custom_minimum_size.x = menu.z(330)
+			sg = menu.seg("set_" + key, r[3], String(r[4]), func(val): _apply_setting(key, String(val)), 16.0 if small else 15.0, 6.0 if small else 8.0)
+		sg.custom_minimum_size.x = menu.z(340 if small else 330)
 		sg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(sg)
 		var mg := MarginContainer.new()
-		mg.add_theme_constant_override("margin_top", menu.zi(10))
-		mg.add_theme_constant_override("margin_bottom", menu.zi(10))
+		mg.add_theme_constant_override("margin_top", menu.zi(6 if small else 10))
+		mg.add_theme_constant_override("margin_bottom", menu.zi(6 if small else 10))
 		mg.add_child(h)
 		v.add_child(mg)
 	return v
@@ -6512,6 +6590,7 @@ func _save_settings() -> void:
 	cf.set_value("gfx", "quality", quality)
 	cf.set_value("gfx", "fps", fps_cap)
 	cf.set_value("gfx", "phone2", true)
+	cf.set_value("gfx", "phone3", true)
 	cf.set_value("gfx", "res", res_scale)
 	cf.set_value("snd", "vol", sfx_vol)
 	cf.set_value("snd", "level", snd_level)
@@ -6550,6 +6629,9 @@ func _load_settings() -> void:
 			res_scale = float(pd[1])
 		if fps_cap == 60:
 			fps_cap = int(pd[2])
+	# (phone3) the phone's 120 default became Auto (120, and 60 once it warms up); 144 is gone on a phone
+	if is_phone and not cf.has_section_key("gfx", "phone3") and (fps_cap == 120 or fps_cap > 120):
+		fps_cap = 0
 	sfx_vol = float(cf.get_value("snd", "vol", 1.0))
 	snd_level = float(cf.get_value("snd", "level", 1.0))
 	for k2 in ["shadows_on", "pc_plus", "hd_on", "ao_on", "light_mode", "ssr_on", "marks_on", "grade_on", "sharpen_on", "mblur_on", "dof_on", "scenery", "fps_counter", "cam_far", "cam_fp", "cam_d", "curs", "shake_on", "ghost_on", "item_set", "music_on", "own_music", "music_level", "look", "fs_on", "net_name"]:
