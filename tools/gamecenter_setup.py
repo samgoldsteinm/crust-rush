@@ -1,5 +1,5 @@
 """Make the game's achievements (scripts/ach.gd LIST) in App Store Connect's Game Center for the iPhone app.
-Run by .github/workflows/gamecenter.yml with the App Store Connect key from the repo's secrets. Safe to run again:
+Run by .github/workflows/ios.yml (before signing) with the App Store Connect key from the repo's secrets. Safe to run again:
 achievements already there are left as they are (only missing ones, and missing English text, are added).
 Game Center ids are "crustrush.<the game's id>" (ios_native/CRGame.m)."""
 import os, re, sys, time, json

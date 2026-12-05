@@ -1,7 +1,7 @@
 // Crust Rush on the iPhone: Game Center. Signs the player in when the game starts (Apple's "Welcome back" banner)
 // and reports the game's own achievements (scripts/ach.gd) to it, with how far along each one is.
 // Compiled into the Xcode project by .github/workflows/ios.yml, like CRMusic.m. The achievements themselves are made
-// in App Store Connect by .github/workflows/gamecenter.yml (ids "crustrush.<the game's id>").
+// in App Store Connect by tools/gamecenter_setup.py, run by ios.yml (ids "crustrush.<the game's id>").
 //
 // It talks to the game through the process's environment, on the main thread:
 //   CR_GC_NATIVE  "1" once this code is in the app (scripts/game_center.gd checks it)
