@@ -164,6 +164,12 @@ jobs:
           # (archived unsigned: the team has no test devices for a development profile; the export below signs it
           #  for the App Store with Apple's cloud-managed certificate, as the Breakline builds do)
           [ -d "$RUNNER_TEMP/CrustRush.xcarchive" ] || { echo "::error::archive failed"; exit 1; }
+          # the app's permissions (ios_native/CrustRush.entitlements: more memory, ...). The archive is unsigned, so
+          # they are stamped on with a stand-in signature; Apple's signing at export keeps them
+          app=$(ls -d "$RUNNER_TEMP"/CrustRush.xcarchive/Products/Applications/*.app | head -1)
+          find "$app" -depth \( -name "*.dylib" -o -name "*.framework" -o -name "*.appex" \) -print0 | xargs -0 -I{} codesign --force --sign - --timestamp=none "{}" 2>/dev/null || true
+          codesign --force --sign - --timestamp=none --entitlements "$GITHUB_WORKSPACE/ios_native/CrustRush.entitlements" "$app"
+          echo "--- permissions in the app:"; codesign -d --entitlements - "$app" 2>/dev/null | grep -i "key" || true
           cat > "$RUNNER_TEMP/export.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
