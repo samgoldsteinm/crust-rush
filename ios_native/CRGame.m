@@ -60,7 +60,6 @@ static UIViewController *crgTop(void) {
             setenv("CR_GC_STATE", in ? "in" : "out", 1);
             if (err != nil) NSLog(@"CRGame sign-in: %@", err);
             if (in) {
-                [GKAccessPoint.sharedAccessPoint setActive:NO];
                 // what Game Center already has, so only changes are sent
                 [GKAchievement loadAchievementsWithCompletionHandler:^(NSArray<GKAchievement *> *list, NSError *e2) {
                     dispatch_async(dispatch_get_main_queue(), ^{

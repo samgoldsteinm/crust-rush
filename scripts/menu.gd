@@ -113,9 +113,38 @@ var net := ""                  # in a friends' room (web rooms): "", "guest" or 
 var default_focus: Control = null
 
 
+## a finger that moved (scrolling a list, turning the garage's car) doesn't press what it lets go over: buttons press
+## on release, so a scroll that ends on a card picked it. The release is swapped for one far off screen, which ends the
+## press and the scroll without choosing anything. Taps from touch only (the PC's mouse is left alone).
+var _t_from := Vector2.ZERO
+var _t_moved := false
+const _T_AWAY := Vector2(-100000, -100000)
+
+
+func _touch_guard(ev: InputEvent) -> bool:
+	if ev is InputEventScreenTouch and (ev as InputEventScreenTouch).index == 0:
+		if (ev as InputEventScreenTouch).pressed:
+			_t_from = (ev as InputEventScreenTouch).position
+			_t_moved = false
+	elif ev is InputEventScreenDrag and (ev as InputEventScreenDrag).index == 0:
+		if not _t_moved and (ev as InputEventScreenDrag).position.distance_to(_t_from) > z(10):
+			_t_moved = true
+	elif ev is InputEventMouseButton and ev.device == InputEvent.DEVICE_ID_EMULATION and _t_moved:
+		var mb := ev as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed:
+			# the same event goes on to the buttons after this: moved off screen, it lets go of the press over nothing
+			mb.position = _T_AWAY
+			mb.global_position = _T_AWAY
+			_t_moved = false
+			return true
+	return false
+
+
 ## keyboard or controller: the first move puts the focus on the screen's main button
 func _input(ev: InputEvent) -> void:
 	if not visible:
+		return
+	if _touch_guard(ev):
 		return
 	# choosing player 2's controller: the next button pressed on any controller makes it theirs; Esc cancels
 	if _pad_wait != null:
