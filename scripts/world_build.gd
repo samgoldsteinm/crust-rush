@@ -233,6 +233,55 @@ static func make_lods(st: GLTFState, path := "") -> void:
 	print("lighter shapes for %d meshes (%d triangles) of %s in %d ms" % [list.size(), tris, path.get_file(), Time.get_ticks_msec() - t])
 
 
+## the same lighter shapes for scenery made in code (the built-in tracks: Hawaiian Bay and the others), worked out
+## once the track is built, on the loading screen. Shapes from imported model files (a resource path) already have
+## theirs and are left alone; so is anything that bends (blend shapes) or is small.
+static func lod_tree(root: Node, what := "") -> void:
+	if not (OS.has_feature("mobile") or OS.get_environment("CR_LODS") != ""):
+		return
+	var uses := {}      # ArrayMesh -> the MeshInstance3Ds drawing it
+	var jobs: Array = []
+	var tris := 0
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		var am := mi.mesh as ArrayMesh
+		if am == null or am.resource_path != "" or am.get_blend_shape_count() > 0:
+			continue
+		if uses.has(am):
+			(uses[am] as Array).append(mi)
+			continue
+		var c := 0
+		var ok := true
+		for i in am.get_surface_count():
+			if am.surface_get_primitive_type(i) != Mesh.PRIMITIVE_TRIANGLES:
+				ok = false
+				break
+			var a := am.surface_get_arrays(i)
+			var ix = a[Mesh.ARRAY_INDEX]
+			c += (ix.size() / 3) if ix != null and ix.size() > 0 else (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
+		if not ok or c < 600:
+			continue
+		uses[am] = [mi]
+		var im := ImporterMesh.new()
+		for i in am.get_surface_count():
+			im.add_surface(Mesh.PRIMITIVE_TRIANGLES, am.surface_get_arrays(i), [], {}, am.surface_get_material(i), am.surface_get_name(i))
+		jobs.append([am, im])
+		tris += c
+	if jobs.is_empty():
+		return
+	var t := Time.get_ticks_msec()
+	var gid := WorkerThreadPool.add_group_task(func(i: int): (jobs[i][1] as ImporterMesh).generate_lods(25.0, 60.0, []), jobs.size(), -1, true, "lighter shapes")
+	WorkerThreadPool.wait_for_group_task_completion(gid)
+	for j in jobs:
+		var light: ArrayMesh = (j[1] as ImporterMesh).get_mesh()
+		if light == null:
+			continue
+		light.custom_aabb = (j[0] as ArrayMesh).custom_aabb
+		for mi in uses[j[0]]:
+			(mi as MeshInstance3D).mesh = light
+	print("lighter shapes for %d meshes (%d triangles) of %s in %d ms" % [jobs.size(), tris, what, Time.get_ticks_msec() - t])
+
+
 ## a glTF file from disk (main.gd _load_gltf, without its reading back of every texture: see MipExt)
 func _gltf(path: String) -> Node3D:
 	if path.begins_with("res://"):

@@ -1997,6 +1997,8 @@ func load_map(id: String) -> bool:
 	world.name = "World"
 	add_child(world)
 	_build_world()
+	if bool(info.get("builtin", false)):
+		WorldBuild.lod_tree(world, id)   # (the phone: lighter shapes far off for the scenery built in code)
 	var hp := dir.path_join(id + "_haz.glb")
 	haz_lib = _load_gltf(hp)
 	if haz_lib != null:
