@@ -3045,10 +3045,12 @@ func _garage_scene() -> void:
 	e.tonemap_white = 8.0
 	e.tonemap_exposure = 1.0
 	if _mob():
-		# (the phone's renderer, drawn on a PC its way, came out about a tenth darker than the PC's garage, and without the
-		# room in the paint: a little more fill and exposure bring it level, at no cost per frame)
-		e.ambient_light_energy = 0.45
-		e.tonemap_exposure = 1.2
+		# (2026-12-05, the owner's screenshots of the web garage and the TestFlight one side by side on the iPhone: the app's
+		# walls and floor a third darker, the turntable near black. Matched to the web's, by measuring the two pictures: more
+		# fill and exposure, and the turntable's own colour (below). No cost per frame)
+		e.ambient_light_energy = 0.8
+		e.tonemap_exposure = 1.5
+	_g_exp = e.tonemap_exposure
 	env.environment = e
 	w3.add_child(env)
 	var rim := DirectionalLight3D.new()   # (pc73) a cool rim light from behind, for the edges of the body
@@ -3106,7 +3108,9 @@ func _garage_scene() -> void:
 	var fm := ShaderMaterial.new()
 	fm.shader = load("res://shaders/garage_floor.gdshader")   # (pc77: the dark showroom floor, lit by the car's underglow)
 	fm.set_shader_parameter("albedo_tex", _floor_tex())
-	fm.set_shader_parameter("albedo_col", Color(0.17, 0.17, 0.18))   # (darker under the showroom's lights)
+	# (on the phone the turntable shows its charcoal as the web's does, not darkened again: there it read as black)
+	_g_floor = Color(1.04, 1.0, 0.9) if _mob() else Color(0.17, 0.17, 0.18)
+	fm.set_shader_parameter("albedo_col", _g_floor)   # (darker under the showroom's lights)
 	_gfloor = fm
 	fl.material_override = fm
 	fl.position.y = -0.01
@@ -3175,13 +3179,14 @@ func _gug_colour(c: Color) -> void:
 	var cl := cs.srgb_to_linear()
 	var cp := View.ug_comp(cl)
 	var f0 := Color("#3a3c44").srgb_to_linear()
-	var f1 := Color(0.17, 0.17, 0.18).srgb_to_linear()
+	var f1 := _g_floor.srgb_to_linear()
 	var ref := (f0.r * f1.r + f0.g * f1.g + f0.b * f1.b) / 3.0
+	var ex := 1.0 / maxf(0.5, _g_exp)   # (the glow as bright as before when the phone's garage is exposed brighter)
 	if _gfloor != null:
-		_gfloor.set_shader_parameter("ug_col", Vector3(cl.r, cl.g, cl.b) * cp * View.UG_GAIN * View.UG_TONE / ref)
+		_gfloor.set_shader_parameter("ug_col", Vector3(cl.r, cl.g, cl.b) * cp * View.UG_GAIN * View.UG_TONE / ref * ex)
 	if is_instance_valid(_gugl):
 		_gugl.light_color = cs
-		_gugl.light_energy = View.UG_BOUNCE * cp
+		_gugl.light_energy = View.UG_BOUNCE * cp * ex
 
 
 ## web gFloorTex: dark polished charcoal, a lighter spot under the car, fine circular brushing, darker to the edge
@@ -3309,6 +3314,8 @@ static func _blob_tex() -> ImageTexture:
 ## a phone draws the garage's car at two pixels a point at most, as the web does (setPixelRatio(min(DPR, 2))): an iPhone's
 ## three are a quarter more work than anyone can see on a car that size
 var gprobe: ReflectionProbe = null
+var _g_floor := Color(0.17, 0.17, 0.18)   # the turntable's colour and the garage's exposure (the underglow is matched to both)
+var _g_exp := 1.0
 
 
 ## (2026-12-05, the owner: the garage "still super dark" on the iPhone while a PC drawing the phone's way looks right.) A sky
