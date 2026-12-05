@@ -126,7 +126,7 @@ jobs:
             src = p.main_group.new_reference("CRMusic.m")
             bf = t.source_build_phase.add_file_reference(src)
             bf.settings = { "COMPILER_FLAGS" => "-fobjc-arc" }
-            # the Music app's own search (ios_native/CRMusicSearch.swift, MusicKit), in Swift
+            # the Music app search (ios_native/CRMusicSearch.swift, MusicKit), in Swift
             t.source_build_phase.add_file_reference(p.main_group.new_reference("CRMusicSearch.swift"))
             t.build_configurations.each { |c| c.build_settings["SWIFT_VERSION"] = "5.0" }
             t.add_system_framework(["MediaPlayer", "AVFoundation", "MusicKit"])
