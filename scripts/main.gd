@@ -2802,6 +2802,9 @@ func _build_pause() -> void:
 		b.pressed.connect(spec[1])
 		row.add_child(b)
 	v.add_child(row)
+	# your own music, controlled from here in any race or mode (iPhone: Apple Music; Settings > Sound has the rest)
+	if AppleMusic.available():
+		v.add_child(AppleMusic.Card.new(menu, _own_music_on, true))
 	res.grab_focus.call_deferred()
 
 
@@ -6185,7 +6188,7 @@ func _own_music_on() -> void:
 	if music != null:
 		music.on = false
 	_save_settings()
-	if menu != null and menu.modal_kind == "set":
+	if menu != null and menu.modal_kind == "set" and menu.modal != null and is_instance_valid(menu.modal):
 		menu.show_modal("set")
 var shadows_on := true
 var pc_plus := true       # Settings > PC extras

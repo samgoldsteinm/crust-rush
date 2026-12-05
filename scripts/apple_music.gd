@@ -92,9 +92,13 @@ class Card extends PanelContainer:
 	var _playing := false
 	var _last_raw := ""
 
-	func _init(m, play_cb: Callable) -> void:
+	var compact := false           # the pause menu's: what's playing, the controls and your playlists, no search
+
+	func _init(m, play_cb: Callable, small := false) -> void:
 		menu = m
 		on_play = play_cb
+		compact = small
+		process_mode = Node.PROCESS_MODE_ALWAYS   # (it keeps time and takes presses while the race is paused)
 		add_theme_stylebox_override("panel", menu.glass(14.0, Vector4(14, 12, 14, 12)))
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_body = menu.vbox(10)
@@ -141,7 +145,7 @@ class Card extends PanelContainer:
 		var head: Label = menu.label("Apple Music", menu.f_bold, 16.0, Color("#fff4dc"))
 		_body.add_child(head)
 		if mode == "ask":
-			_body.add_child(menu.para("Play and skip your Apple Music songs and playlists from here while you race. iPhone asks once whether Crust Rush may use Apple Music.", 13.0, Color("#c2a58c"), 520.0))
+			_body.add_child(menu.para("Play and skip your Apple Music songs and playlists from here while you race. iPhone asks once whether Crust Rush may use Apple Music.", 13.0, Color("#c2a58c"), 440.0 if compact else 520.0))
 			var h: HBoxContainer = menu.hbox(10)
 			h.add_child(_btn("Connect Apple Music", func(): AppleMusic.send("allow"), "pill"))
 			h.add_child(_btn("Open Music", func(): AppleMusic.open_app("applemusic")))
@@ -237,6 +241,9 @@ class Card extends PanelContainer:
 			if _list_i < _lists.size():
 				_go("playlist", String((_lists[_list_i] as Array)[1]))))
 		_body.add_child(pl)
+		if compact:
+			_last_raw = ""
+			return
 		# search Apple Music's whole catalogue (Apple's free iTunes search: no account or key) and play a song now or next
 		_body.add_child(menu.label("Search Apple Music", menu.f_bold, 14.0, Color("#fff4dc")))
 		var sr: HBoxContainer = menu.hbox(8)
