@@ -232,6 +232,214 @@ func run_maps() -> void:
 	main.menu.show_modal("gfx")
 
 
+## What costs what (after the owner's map check, 2026-12-04, every track short of 120 fps on an iPhone 17 Pro Max and the phone's
+## graphics chip giving no timings of its own): the race stops at one spot and the game switches one thing off at a time
+## (shadows, scenery, karts, glow, smoothing, resolution), with the full picture measured again between each, so the phone
+## warming up does not count as a saving. On Hawaiian Bay and on Bedroom Blitz (a toy room: its shadows cover the whole room).
+const COST_MAPS := ["bay", "bedroom"]
+const COST_SETTLE := 1.0
+const COST_MEASURE := 3.0
+func run_costs() -> void:
+	if running:
+		return
+	running = true
+	_stop = false
+	var map0: String = main.map_id
+	_overlay()
+	var maps: Array = []
+	var t0 := Time.get_ticks_msec()
+	for id in COST_MAPS:
+		if _stop:
+			break
+		if main._map_info(id).is_empty():
+			continue
+		_say("What costs what  ·  %s  ·  driving to a spot" % String(main._map_info(id)["name"]))
+		await main._with_loading("Measuring what costs what…", id)
+		if not main.load_map(id):
+			continue
+		main.loading.visible = false
+		main._start_race({})
+		main.state = "race"
+		main.race.state = "race"
+		main.hud_race.visible = true
+		main._apply_res()
+		main._apply_quality()
+		Engine.max_fps = 0
+		_measuring = false
+		await get_tree().create_timer(6.0, true, false, true).timeout   # (into the race: karts round the camera, scenery ahead)
+		if main.kart != null:
+			main.kart.ai["auto"] = true
+		get_tree().paused = true
+		var rows: Array = []
+		var tests := ["shadows", "scenery", "karts", "glow", "msaa", "res67"]
+		var names := {"shadows": "No shadows", "scenery": "No scenery (track, hills, buildings)", "karts": "No karts, drivers, items or effects",
+			"glow": "No glow", "msaa": "No edge smoothing (MSAA)", "res67": "Resolution 67%"}
+		var bases: Array = []
+		bases.append(await _cost_measure())
+		for k in tests:
+			if _stop:
+				break
+			_say("What costs what  ·  %s  ·  %s" % [String(main._map_info(id)["name"]), names[k]])
+			var undo: Callable = _cost_off(k)
+			var off := await _cost_measure()
+			undo.call()
+			var base_after := await _cost_measure()
+			bases.append(base_after)
+			var base := (float(bases[bases.size() - 2]["ms_avg"]) + float(base_after["ms_avg"])) * 0.5
+			rows.append({"what": names[k], "key": k, "base_ms": snappedf(base, 0.01), "off_ms": off["ms_avg"], "saves_ms": snappedf(base - float(off["ms_avg"]), 0.01),
+				"off_fps": off["fps_avg"], "off_primitives": off["primitives"], "off_draws": off["draw_calls"]})
+		get_tree().paused = false
+		maps.append({"id": id, "name": String(main._map_info(id)["name"]), "base": bases[0], "rows": rows})
+	get_tree().paused = false
+	if _layer != null:
+		_layer.queue_free()
+		_layer = null
+	main._apply_display()
+	main._apply_quality()
+	last = _cost_report(maps, _stop, (Time.get_ticks_msec() - t0) / 1000.0)
+	running = false
+	if map0 != "" and main.map_id != map0:
+		main.load_map(map0)
+	main._to_menu("")
+	main.menu.visible = true
+	main.menu.show_modal("gfx")
+
+
+func _cost_measure() -> Dictionary:
+	await get_tree().create_timer(COST_SETTLE, true, false, true).timeout
+	_ms.clear()
+	_gpu.clear()
+	_cpu.clear()
+	_measuring = true
+	await get_tree().create_timer(COST_MEASURE, true, false, true).timeout
+	_measuring = false
+	var r := _summary(_ms, _gpu, _cpu)
+	r["primitives"] = Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+	r["draw_calls"] = Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+	return r
+
+
+## switches one thing off; gives back what switches it on again
+func _cost_off(k: String) -> Callable:
+	var vp := get_viewport()
+	match k:
+		"shadows":
+			var lights: Array = []
+			for l in main.world.find_children("*", "DirectionalLight3D", true, false):
+				if (l as DirectionalLight3D).shadow_enabled:
+					lights.append(l)
+					(l as DirectionalLight3D).shadow_enabled = false
+			return func():
+				for l in lights:
+					if is_instance_valid(l):
+						l.shadow_enabled = true
+		"scenery":
+			var hid: Array = []
+			for c in main.world.get_children():
+				if c is Node3D and not (c is Light3D) and (c as Node3D).visible:
+					hid.append(c)
+					(c as Node3D).visible = false
+			return func():
+				for c in hid:
+					if is_instance_valid(c):
+						c.visible = true
+		"karts":
+			var hid: Array = []
+			var cam := vp.get_camera_3d()
+			for c in main.get_children():
+				if c is Node3D and c != main.world and c != cam and (c as Node3D).visible:
+					hid.append(c)
+					(c as Node3D).visible = false
+			return func():
+				for c in hid:
+					if is_instance_valid(c):
+						c.visible = true
+		"glow":
+			var was: bool = main.env.glow_enabled
+			main.env.glow_enabled = false
+			return func(): main.env.glow_enabled = was
+		"msaa":
+			var was := vp.msaa_3d
+			vp.msaa_3d = Viewport.MSAA_DISABLED
+			return func(): vp.msaa_3d = was
+		"res67":
+			var was: float = main.res_scale
+			main.res_scale = 0.67
+			main._apply_res()
+			return func():
+				main.res_scale = was
+				main._apply_res()
+	return func(): pass
+
+
+func _cost_report(maps: Array, stopped: bool, secs: float) -> Dictionary:
+	var when := Time.get_datetime_string_from_system(false, true)
+	var setup := "%s · %d%%" % [["Fast", "Balanced", "Ultra"][clampi(int(main.quality), 0, 2)], int(round(main.res_scale * 100.0))]
+	var lines := PackedStringArray()
+	lines.append("CRUST RUSH WHAT COSTS WHAT")
+	lines.append("%s · %s · %s · %.0f s%s" % [when, Menu.build_info(), setup, secs, " · STOPPED EARLY" if stopped else ""])
+	lines.append("Device: %s · %s · screen %d Hz" % [OS.get_model_name(), OS.get_name() + " " + OS.get_version(), int(DisplayServer.screen_get_refresh_rate())])
+	for m in maps:
+		lines.append("")
+		lines.append("%s: everything on %.1f fps, %.2f ms a frame, %d triangles, %d draws" % [m["name"], m["base"]["fps_avg"], m["base"]["ms_avg"], int(m["base"]["primitives"]), int(m["base"]["draw_calls"])])
+		lines.append("  %-38s %9s %9s %9s" % ["Switched off", "ms then", "saves ms", "fps then"])
+		for r in m["rows"]:
+			lines.append("  %-38s %9.2f %9.2f %9.1f" % [r["what"], r["off_ms"], r["saves_ms"], r["off_fps"]])
+	lines.append("")
+	lines.append("The screen shows a new picture every 8.3 ms at 120 Hz, so times move in steps; the full picture is measured again after each switch.")
+	lines.append("")
+	lines.append("--- data (for Claude) ---")
+	lines.append(JSON.stringify({"kind": "costs", "when": when, "setup": setup, "seconds": secs, "stopped": stopped, "model": OS.get_model_name(), "maps": maps}, "  "))
+	var text := "\n".join(lines)
+	var file := _save(text, when, "crust-rush-what-costs-what")
+	return {"kind": "costs", "text": text, "file": file, "pick": -1, "rows": [], "maps": maps, "stopped": stopped, "setup": setup}
+
+
+func _costs_panel(v: VBoxContainer) -> Control:
+	var M = main.menu
+	v.add_child(M.para(("Stopped before the end. " if bool(last["stopped"]) else "") + "What each part of the picture costs your phone on %s:" % String(last["setup"]), 15.0, Color("#fff4dc"), 600.0))
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(0, M.z(190))
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var g := GridContainer.new()
+	g.columns = 3
+	g.add_theme_constant_override("h_separation", M.zi(18))
+	g.add_theme_constant_override("v_separation", M.zi(4))
+	for m in last["maps"]:
+		g.add_child(M.label(String(m["name"]).to_upper(), M.f_bold, 11.0, Color("#c2a58c")))
+		g.add_child(M.label("%d FPS" % int(round(float(m["base"]["fps_avg"]))), M.f_bold, 11.0, Color("#c2a58c")))
+		g.add_child(M.label("SAVES", M.f_bold, 11.0, Color("#c2a58c")))
+		for r in m["rows"]:
+			g.add_child(M.label(String(r["what"]), M.f_semi, 14.0, Color("#fff4dc")))
+			g.add_child(M.label("%d fps" % int(round(float(r["off_fps"]))), M.f_semi, 14.0, Color("#fff4dc")))
+			g.add_child(M.label("%.1f ms" % float(r["saves_ms"]), M.f_semi, 14.0, Color("#f7c948")))
+	sc.add_child(g)
+	v.add_child(sc)
+	var where := "Results saved: Files app > On My iPhone > Crust Rush > " + String(last["file"]).get_file() if String(last["file"]) != "" else "The results file could not be saved; use Copy results."
+	if not OS.has_feature("mobile") and String(last["file"]) != "":
+		where = "Results saved: " + String(last["file"])
+	v.add_child(M.para(where + " Send it to Claude.", 13.0, Color("#c2a58c"), 600.0))
+	var row: HBoxContainer = M.hbox(10)
+	var cp: Button = M.button("Copy results", "ghost", 15.0, Vector4(16, 10, 16, 10))
+	cp.pressed.connect(func():
+		DisplayServer.clipboard_set(String(last["text"]))
+		cp.text = "Copied")
+	row.add_child(cp)
+	row.add_child(_maps_button())
+	row.add_child(_costs_button())
+	v.add_child(row)
+	return v
+
+
+func _costs_button() -> Button:
+	var M = main.menu
+	var b: Button = M.button("What costs what", "ghost", 15.0, Vector4(16, 10, 16, 10))
+	b.pressed.connect(func():
+		M.close_modal()
+		run_costs())
+	return b
+
+
 func _map_report(rows: Array, stopped: bool, secs: float) -> Dictionary:
 	var when := Time.get_datetime_string_from_system(false, true)
 	var setup := "%s · %d%%" % [["Fast", "Balanced", "Ultra"][clampi(int(main.quality), 0, 2)], int(round(main.res_scale * 100.0))]
@@ -410,6 +618,9 @@ func settings_row() -> Control:
 	var bm: Button = M.button("Check every map", "ghost", 13.0, Vector4(12, 6, 12, 6))
 	bm.pressed.connect(run_maps)
 	bx.add_child(bm)
+	var bc: Button = M.button("What costs what", "ghost", 13.0, Vector4(12, 6, 12, 6))
+	bc.pressed.connect(run_costs)
+	bx.add_child(bc)
 	cr.add_child(bx)
 	return cr
 
@@ -425,6 +636,8 @@ func results_panel() -> Control:
 	var pick := int(last["pick"])
 	if String(last.get("kind", "")) == "maps":
 		return _maps_panel(v)
+	if String(last.get("kind", "")) == "costs":
+		return _costs_panel(v)
 	var head := "Stopped before the end: your settings are as they were." if pick < 0 else ("Your phone runs best on %s. That is set now; change anything in Settings > Graphics." % String(rows[pick]["label"]))
 	v.add_child(M.para(head, 15.0, Color("#fff4dc"), 600.0))
 	var g := GridContainer.new()
@@ -515,5 +728,6 @@ func _maps_panel(v: VBoxContainer) -> Control:
 		run())
 	row.add_child(again)
 	row.add_child(_maps_button())
+	row.add_child(_costs_button())
 	v.add_child(row)
 	return v
