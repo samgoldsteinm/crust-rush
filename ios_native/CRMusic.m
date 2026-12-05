@@ -25,6 +25,29 @@ static NSString *crmArtId = @"";
 static NSString *crmArtPath = @"";
 static NSArray *crmLists = nil;   // the library's playlists, [[name, id], ...], read once allowed
 static int crmTicks = 0;
+static NSDictionary *crmIcons = nil;  // Apple's own control symbols (SF Symbols), drawn white once: name -> PNG path
+
+// the Music app's control symbols for the game's Apple Music card, as white pictures the game can load
+static NSDictionary *crmMakeIcons(void) {
+    NSArray *names = @[@"backward.fill", @"forward.fill", @"play.fill", @"pause.fill", @"shuffle", @"repeat", @"repeat.1",
+                       @"gobackward.15", @"goforward.15", @"chevron.left", @"chevron.right", @"music.note.list", @"music.note"];
+    NSMutableDictionary *out = [NSMutableDictionary dictionary];
+    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:56 weight:UIImageSymbolWeightSemibold];
+    for (NSString *n in names) {
+        UIImage *sym = [[UIImage systemImageNamed:n withConfiguration:cfg] imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+        if (sym == nil) continue;
+        UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat];
+        fmt.scale = 2.0;
+        fmt.opaque = NO;
+        UIImage *img = [[[UIGraphicsImageRenderer alloc] initWithSize:sym.size format:fmt] imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+            [sym drawInRect:CGRectMake(0, 0, sym.size.width, sym.size.height)];
+        }];
+        NSData *png = UIImagePNGRepresentation(img);
+        NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"cr_sym_%@.png", n]];
+        if (png != nil && [png writeToFile:path atomically:YES]) out[n] = path;
+    }
+    return out;
+}
 
 static NSString *crmAuth(void) {
     switch ([MPMediaLibrary authorizationStatus]) {
@@ -97,7 +120,7 @@ static UIViewController *crmTop(void) {
     MPMusicPlayerController *p = MPMusicPlayerController.systemMusicPlayer;
     if ([cmd isEqualToString:@"watch"]) {
         crmWatch = [arg isEqualToString:@"1"];
-        if (crmWatch) crmLists = nil;   // (playlists read afresh each time the settings open)
+        if (crmWatch) { crmLists = nil; if (crmIcons == nil) crmIcons = crmMakeIcons(); }   // (playlists read afresh each time the settings open)
     } else if ([cmd isEqualToString:@"allow"]) {
         [self askThen:nil];   // iOS asks once; after a "no" only the Settings app can change it
     } else if ([cmd isEqualToString:@"play"]) {
@@ -197,6 +220,7 @@ static UIViewController *crmTop(void) {
     d[@"shuffle"] = @(p.shuffleMode == MPMusicShuffleModeSongs || p.shuffleMode == MPMusicShuffleModeAlbums);
     MPMusicRepeatMode rm = p.repeatMode;
     d[@"repeat"] = rm == MPMusicRepeatModeOne ? @"one" : (rm == MPMusicRepeatModeAll ? @"all" : @"off");
+    if (crmIcons != nil) d[@"icons"] = crmIcons;
     d[@"other"] = @(AVAudioSession.sharedInstance.otherAudioPlaying);
     MPMediaItem *it = p.nowPlayingItem;
     if (it != nil) {
