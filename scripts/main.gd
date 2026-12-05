@@ -1940,6 +1940,7 @@ func _load_gltf(path: String) -> Node3D:
 	if err != OK:
 		push_error("Could not read %s" % path)
 		return null
+	WorldBuild.make_lods(st, path)   # (phone: lighter shapes for the distance, worked out on the loading screen)
 	var n := doc.generate_scene(st) as Node3D
 	# textures read at run time come without mipmaps: make them, or distant ground shimmers
 	var done := {}
@@ -6467,6 +6468,12 @@ func _toy_sun() -> void:
 	sun.directional_shadow_split_1 = 0.07
 	sun.directional_shadow_split_2 = 0.2
 	sun.directional_shadow_split_3 = 0.5
+	if is_phone or OS.get_environment("CR_LODS") != "":
+		# (phone: two ranges, not four. Each range draws the room again for its shadows: on Bedroom Blitz that was 2.2
+		# million triangles a frame for the shadows alone (the owner's "What costs what", 2026-12-05). The near range still
+		# covers the karts sharply)
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_split_1 = 0.16
 	sun.directional_shadow_blend_splits = true
 	sun.directional_shadow_fade_start = 0.95
 	_toy_dof()

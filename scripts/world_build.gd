@@ -199,6 +199,40 @@ static func _aces_inv(t: Vector3) -> Vector3:
 	return Vector3(maxf(0.0, x.x), maxf(0.0, x.y), maxf(0.0, x.z))
 
 
+## (2026-12-05, the owner's "What costs what" on the iPhone: over 3 million triangles a frame, the scenery the biggest cost
+## and the shadows drawing it all again; "give each race a loading screen so that everything can be pre rendered in".)
+## The tracks come from glTF files read at run time, which have no lighter shapes for the distance, so every hill, wall and
+## shelf was drawn in full however far away. While the track loads, the phone works out lighter shapes for each of its
+## meshes (as Godot does for the models in the game itself); far away, and in the far shadows, the lighter ones are drawn.
+## Every core helps, a second or two on the loading screen. Not on a PC (its picture stays exactly as it was) unless
+## CR_LODS is set, for a check.
+static func make_lods(st: GLTFState, path := "") -> void:
+	if not (OS.has_feature("mobile") or OS.get_environment("CR_LODS") != ""):
+		return
+	var list: Array = []
+	var tris := 0
+	for gm in st.get_meshes():
+		var im: ImporterMesh = (gm as GLTFMesh).mesh
+		if im == null or im.get_surface_count() == 0 or im.get_blend_shape_count() > 0:
+			continue
+		var c := 0
+		for i in im.get_surface_count():
+			if im.get_surface_lod_count(i) > 0:
+				c = -1
+				break
+			var ix = im.get_surface_arrays(i)[Mesh.ARRAY_INDEX]
+			c += (ix.size() / 3) if ix != null else 0
+		if c >= 600:   # (small things gain nothing: a box or a sign stays as it is)
+			list.append(im)
+			tris += c
+	if list.is_empty():
+		return
+	var t := Time.get_ticks_msec()
+	var gid := WorkerThreadPool.add_group_task(func(i: int): (list[i] as ImporterMesh).generate_lods(25.0, 60.0, []), list.size(), -1, true, "lighter shapes")
+	WorkerThreadPool.wait_for_group_task_completion(gid)
+	print("lighter shapes for %d meshes (%d triangles) of %s in %d ms" % [list.size(), tris, path.get_file(), Time.get_ticks_msec() - t])
+
+
 ## a glTF file from disk (main.gd _load_gltf, without its reading back of every texture: see MipExt)
 func _gltf(path: String) -> Node3D:
 	if path.begins_with("res://"):
@@ -225,6 +259,7 @@ func _gltf(path: String) -> Node3D:
 	# all made in one go, and the main thread, which does the handing over, spends one long frame on it (50 ms and more
 	# for a room). generate_scene then finds them made. What the loader still has in memory of each mesh is noted for
 	# the Hd* helpers on the way (scripts/xf.gd): they then need nothing read back from the graphics card.
+	make_lods(st, path)
 	var sent := 0
 	for gm in st.get_meshes():
 		var im: ImporterMesh = (gm as GLTFMesh).mesh
