@@ -397,6 +397,14 @@ func para(text: String, size_css: float, col: Color, width_css: float) -> Label:
 	return l
 
 
+## the web's .g-sub: an 11px bold heading in small capitals, no rule (a phone's garage)
+func _g_sub(text: String) -> Control:
+	var l := label(text.to_upper(), f_bold, 11.0, MUTED)
+	l.custom_minimum_size.y = z(16)
+	l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	return l
+
+
 func section_label(text: String) -> Control:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", zi(10))
@@ -1788,17 +1796,26 @@ func build_summary() -> String:
 
 
 ## a vehicle's own stats as values (out of 12; 6 is the middle), for the body cards
-func _value_chips(bars: Array) -> HFlowContainer:
-	var f := HFlowContainer.new()
-	f.add_theme_constant_override("h_separation", zi(4))
-	f.add_theme_constant_override("v_separation", zi(4))
+func _value_chips(bars: Array, tiny := false) -> Container:
+	var f: Container = HFlowContainer.new()
+	if tiny:   # (a phone's Cars, as the web's: two columns of 7px chips)
+		var g := GridContainer.new()
+		g.columns = 2
+		f = g
+	f.add_theme_constant_override("h_separation", zi(2 if tiny else 4))
+	f.add_theme_constant_override("v_separation", zi(2 if tiny else 4))
 	f.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var short: Array = KartBuilder.info.get("statShort", ["SPD", "ACC", "HND", "WGT", "OFF"])
 	for i in bars.size():
 		var v := int(bars[i])
-		var pc := panel(box([Color(1, 0.957, 0.863, 0.1)], 180.0, 5.0, Color(0, 0, 0, 0), 0.0, Vector4(5, 1, 5, 1)))
+		var pc := panel(box([Color(1, 0.957, 0.863, 0.1)], 180.0, 6.0 if tiny else 5.0, Color(0, 0, 0, 0), 0.0, Vector4(1, 0, 1, 0) if tiny else Vector4(5, 1, 5, 1)))
 		pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pc.add_child(label(String(short[i]) + " " + str(v), f_bold, 9.5, CREAM))
+		if tiny:
+			pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var cl := label(String(short[i]) + " " + str(v), f_bold, 7.0 if tiny else 9.5, CREAM)
+		if tiny:
+			cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		pc.add_child(cl)
 		f.add_child(pc)
 	return f
 
@@ -1829,26 +1846,33 @@ func _chips(st: Array) -> HFlowContainer:
 	return f
 
 
-func _part_card(name_: String, st: Array, on: bool, dense: bool, values := false) -> Button:
+func _part_card(name_: String, st: Array, on: bool, dense: bool, values := false, tiny := false) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(z(110 if dense else 140), z(48 if dense else 74))
+	if tiny:   # (a phone's Cars: the web's 78 by 72 card, 11.5px name, chips two across)
+		b.custom_minimum_size = Vector2(z(60), z(72))
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_mark_card(b, on)
 	var v := vbox(4)
 	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	v.offset_left = z(10)
-	v.offset_top = z(8)
-	v.offset_right = -z(8)
-	v.offset_bottom = -z(6)
+	v.offset_left = z(6 if tiny else 10)
+	v.offset_top = z(5 if tiny else 8)
+	v.offset_right = -z(6 if tiny else 8)
+	v.offset_bottom = -z(5 if tiny else 6)
+	if tiny:
+		v.add_theme_constant_override("separation", zi(2))
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
-	var l := label(name_, f_bold, 12.0 if dense else 14.0, CHEESE if on else CREAM)
-	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var l := label(name_, f_bold, 11.5 if tiny else (12.0 if dense else 14.0), CHEESE if on else CREAM)
+	if tiny:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	else:
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	v.add_child(l)
-	v.add_child(_value_chips(st) if values else _chips(st))
+	v.add_child(_value_chips(st, tiny) if values else _chips(st))
 	# the card grows to fit when its chips wrap onto a second row (they ran into the card below)
-	var base_h := z(48 if dense else 74)
+	var base_h := z(72 if tiny else (48 if dense else 74))
 	v.minimum_size_changed.connect(func():
 		var need := maxf(base_h, v.get_combined_minimum_size().y + z(14))
 		if absf(b.custom_minimum_size.y - need) > 0.5:
@@ -1864,13 +1888,13 @@ func _garage() -> Control:
 	root.add_child(v)
 	# header: back, title, tabs, next
 	var h := hbox(14)
-	var back := button("‹ Driver", "ghost", 15.0, Vector4(16, 10, 16, 10))
+	var back := button("‹ Driver", "ghost", 14.0 if ph else 15.0, Vector4(14, 9, 14, 9) if ph else Vector4(16, 10, 16, 10))
 	back.pressed.connect(func(): open("driver2" if g_p2 else "driver"))
 	h.add_child(back)
 	if true:   # (a phone too, a size smaller, as the web's)
 		var tv := vbox(0)
 		tv.add_child(label("PLAYER 2 · GARAGE" if g_p2 else "GARAGE", f_disp, 24.0 if ph else 30.0, CHEESE, SAUCE_DARK, Vector2(0, 3)))
-		tv.add_child(label("SPLIT SCREEN" if g_p2 else "STEP 2 OF 3", f_bold, 9.0, MUTED))
+		tv.add_child(label("SPLIT SCREEN" if g_p2 else "STEP 2 OF 3", f_bold, 10.0 if ph else 9.0, MUTED))
 		h.add_child(tv)
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1882,12 +1906,13 @@ func _garage() -> Control:
 		g_tab = "bike"
 	h.add_child(seg("gtab", tabs, g_tab, func(k):
 		g_tab = k
-		open("garage"), 13.0 if ph else 15.0, 7.0 if ph else 8.0, 7.0 if ph else 12.0))
+		open("garage"), 12.5 if ph else 15.0, 8.0, 6.0 if ph else 12.0))   # (a phone: the web's 12.5px tabs, 8 by 6 padding)
 	var sp2 := Control.new()
 	sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(sp2)
 	# in a friends' room the guest is done here (web: the garage's Ready); the host goes on to pick the track
-	var nxt := button(("SANDBOX  ›" if shop else ("READY  ›" if net == "guest" else "TRACK  ›")) if ph else ("BACK TO SANDBOX  ›" if shop else ("READY  ›" if net == "guest" else "CHOOSE TRACK  ›")), "cta", 16.0 if ph else 19.0, Vector4(14, 10, 14, 10) if ph else Vector4(20, 10, 20, 10))
+	# (a phone: "Choose track ›" as the web's, 16px with 18 by 7 padding: the owner, 2026-12-04, "make the TestFlight app be the same")
+	var nxt := button(("SANDBOX  ›" if shop else ("READY  ›" if net == "guest" else "CHOOSE TRACK  ›")) if ph else ("BACK TO SANDBOX  ›" if shop else ("READY  ›" if net == "guest" else "CHOOSE TRACK  ›")), "cta", 16.0 if ph else 19.0, Vector4(18, 7, 18, 7) if ph else Vector4(20, 10, 20, 10))
 	nxt.pressed.connect(func():
 		if net == "guest":
 			net_ready.emit()
@@ -1902,7 +1927,7 @@ func _garage() -> Control:
 	# the 3D preview
 	var view := panel(box([Color(0, 0, 0, 0), Color(0, 0, 0, 0)], 180.0, 18.0, Color(1, 0.957, 0.863, 0.12), 1.0, Vector4(1, 1, 1, 1)))
 	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	view.size_flags_stretch_ratio = 1.15
+	view.size_flags_stretch_ratio = 1.5 if ph else 1.15   # (a phone: the web's 490 to 326 at an iPhone's width)
 	view.clip_contents = true
 	body.add_child(view)
 	var vbg := ColorRect.new()
@@ -1934,14 +1959,15 @@ func _garage() -> Control:
 	_gview = SubViewport.new()
 	_gview.own_world_3d = true
 	_gview.transparent_bg = true
-	_gview.msaa_3d = Viewport.MSAA_8X
-	_gview.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	# (a phone: 4x, as the web's antialias on an iPhone; 8x and FXAA at a phone's pixels held the garage to 35 fps)
+	_gview.msaa_3d = Viewport.MSAA_4X if OS.has_feature("mobile") else Viewport.MSAA_8X
+	_gview.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if OS.has_feature("mobile") else Viewport.SCREEN_SPACE_AA_FXAA
 	_gview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_gview.size = Vector2i(16, 16)
 	svc.add_child(_gview)
 	svc.texture = _gview.get_texture()
 	svc.resized.connect(func():
-		var px := _px_scale()
+		var px := _px_scale() * _garage_px()
 		_gview.size = Vector2i(maxi(16, int(svc.size.x * px)), maxi(16, int(svc.size.y * px))))
 	_garage_scene()
 	# as the web's garage: drag to turn it (and, in the inspect view, tilt); a click without a drag opens the
@@ -2025,7 +2051,7 @@ func _garage() -> Control:
 	ov.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mg.add_child(ov)
 	var rn: String = String(racers_info[ri]["name"]) if ri < racers_info.size() else ""
-	ov.add_child(label((rn + "'s " + String(I["bodies"][int(build["b"])]["name"])).to_upper(), f_disp, 19.0, CHEESE, SAUCE_DARK, Vector2(0, 2)))
+	ov.add_child(label((rn + "'s " + String(I["bodies"][int(build["b"])]["name"])).to_upper(), f_disp, 16.0 if ph else 19.0, CHEESE, SAUCE_DARK, Vector2(0, 2)))
 	var fill := Control.new()
 	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2053,13 +2079,16 @@ func _garage() -> Control:
 	match g_tab:
 		"kart", "car", "bike":
 			var dense := g_tab == "car"
-			grid.columns = (3 if dense else 2) if ph else (4 if dense else 3)
+			grid.columns = (4 if dense else 2) if ph else (4 if dense else 3)   # (a phone's Cars: four across, as the web's)
+			if ph and dense:
+				grid.add_theme_constant_override("h_separation", zi(4))
+				grid.add_theme_constant_override("v_separation", zi(4))
 			for i in (I["bodies"] as Array).size():
 				var bd: Dictionary = I["bodies"][i]
 				var cat := "bike" if bool(bd.get("bike", false)) else ("car" if bool(bd.get("car", false)) else "kart")
 				if cat != g_tab:
 					continue
-				var c := _part_card(String(bd["name"]), KartBuilder.base_bars({"b": i, "w": 0, "g": 0}), i == int(build["b"]), dense, true)
+				var c := _part_card(String(bd["name"]), KartBuilder.base_bars({"b": i, "w": 0, "g": 0}), i == int(build["b"]), dense, true, ph and dense)
 				c.set_meta("gkey", "b:%d" % i)
 				c.set_meta("part", ["b", i])
 				_preview_on(c, "b", i)
@@ -2099,17 +2128,31 @@ func _garage() -> Control:
 			var cp: Dictionary = list[int(build[key])]
 			desc = "[b][color=#fff4dc]%s.[/color][/b] %s" % [cp["name"], cp["desc"]]
 		"colour":
-			grid.columns = 4 if ph else 5
+			grid.columns = 6 if ph else 5   # (a phone: the web's 44px swatches, six across with 10px between)
+			if ph:
+				grid.add_theme_constant_override("h_separation", zi(10))
+				grid.add_theme_constant_override("v_separation", zi(10))
+				grid.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 			var paints: Array = I["paints"]
 			var pn: Array = I["paintNames"]
 			for i in paints.size():
 				var sw := Button.new()
-				sw.custom_minimum_size = Vector2(z(64), z(64))
+				sw.custom_minimum_size = Vector2(z(44), z(44)) if ph else Vector2(z(64), z(64))
 				sw.tooltip_text = String(pn[i])
 				sw.set_meta("gkey", "p:%d" % i)
 				var col := Color(String(paints[i])) if paints[i] != null else Color(String(I["racers"][ri]["color"]))
 				var on := i == int(build["p"]) and String(build.get("t", "")) == ""
-				var st := box([Color("#ffffff"), col, Color("#2a2420")] if KartBuilder.PAINT_MET.has(i) else [col], 135.0 if KartBuilder.PAINT_MET.has(i) else 180.0, 32.0, CHEESE if on else Color(1, 0.957, 0.863, 0.3), 3.0 if on else 1.5)   # (pc87: a metal sheen)
+				var st := box([Color("#ffffff"), col, Color("#2a2420")] if KartBuilder.PAINT_MET.has(i) else [col], 135.0 if KartBuilder.PAINT_MET.has(i) else 180.0, 22.0 if ph else 32.0, CHEESE if on else Color(1, 0.957, 0.863, 0.25 if ph else 0.3), 3.0 if (on or ph) else 1.5)   # (pc87: a metal sheen; a phone: the web's .pw, a 3px ring)
+				if ph:   # (the web's .pw: pressed, a 3px cheese ring round it)
+					if on:
+						st.shadows = [{"off": Vector2.ZERO, "blur": 0.0, "spread": 3.0, "color": Color(0.969, 0.788, 0.282, 0.35)}]
+				if paints[i] == null and ph:   # (the web's .drv: the driver's own colour, marked D)
+					var dl := label("D", f_bold, 14.0, CREAM, Color(0, 0, 0, 0.7), Vector2(0, 1))
+					dl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+					dl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+					dl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+					dl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+					sw.add_child(dl)
 				for s2 in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 					sw.add_theme_stylebox_override(s2, st)
 				var pi2 := i
@@ -2118,7 +2161,10 @@ func _garage() -> Control:
 					build["t"] = ""
 					_build_changed())
 				grid.add_child(sw)
-			desc = "[b][color=#fff4dc]%s.[/color][/b] One colour all over the kart. Below: the style shop." % pn[int(build["p"])]
+			if ph:   # (the web's words)
+				desc = "[b][color=#fff4dc]%s.[/color][/b] %s The Theme tab has full multi-colour liveries." % [pn[int(build["p"])], "Metallic paint." if KartBuilder.PAINT_MET.has(int(build["p"])) else "Solid paint."]
+			else:
+				desc = "[b][color=#fff4dc]%s.[/color][/b] One colour all over the kart. Below: the style shop." % pn[int(build["p"])]
 			# the style shop (web patch 65): its rows go under the paints, in the same scrolling list
 			var rr := sc.get_child(0)
 			sc.remove_child(rr)
@@ -2629,9 +2675,9 @@ var _style_ask := ""
 ## (pc86, web patch 90 myCards) My combos: press one to wear it on this vehicle, x to delete (a second press confirms), + to save this look
 func _my_combos(outer: VBoxContainer, st: Dictionary) -> void:
 	var S := preload("res://scripts/style.gd")
-	outer.add_child(section_label("My combos"))
+	outer.add_child(_g_sub("My combos") if phone_menu() else section_label("My combos"))
 	var mg := GridContainer.new()
-	mg.columns = 3
+	mg.columns = 2 if phone_menu() else 3
 	mg.add_theme_constant_override("h_separation", zi(8))
 	mg.add_theme_constant_override("v_separation", zi(8))
 	var mine: Array = S.my_combos()
@@ -2861,12 +2907,20 @@ func _my_wear(i: int) -> void:
 func _style_shop(outer: VBoxContainer) -> void:
 	var S := preload("res://scripts/style.gd")
 	var coins := int(preload("res://scripts/sandbox.gd").load_save().get("c", 0))
-	outer.add_child(label("Style shop · %d coins" % coins, f_bold, 15.0, CHEESE))
+	var ph := phone_menu()
+	if ph:   # (the web's .g-sub.style-coins: small capitals, the number in cheese)
+		var ch := hbox(0)
+		ch.add_child(label("STYLE SHOP · ", f_bold, 11.0, MUTED))
+		ch.add_child(label(str(coins), f_bold, 11.0, CHEESE))
+		ch.add_child(label(" COINS", f_bold, 11.0, MUTED))
+		outer.add_child(ch)
+	else:
+		outer.add_child(label("Style shop · %d coins" % coins, f_bold, 15.0, CHEESE))
 	var st: Dictionary = build.get("st", {}) if build.get("st") is Dictionary else {}
 	# (pc72, web patch 73) the combos: a whole look; a bought one's colours are yours for the parts it puts them on
-	outer.add_child(section_label("Combos"))
+	outer.add_child(_g_sub("Combos") if ph else section_label("Combos"))
 	var cg := GridContainer.new()
-	cg.columns = 3
+	cg.columns = 2 if ph else 3   # (a phone: the web's two across)
 	cg.add_theme_constant_override("h_separation", zi(8))
 	cg.add_theme_constant_override("v_separation", zi(8))
 	var cbid := String((KartBuilder.info["bodies"][int(build["b"])] as Dictionary)["id"])
@@ -2912,18 +2966,18 @@ func _style_shop(outer: VBoxContainer) -> void:
 		var slot := String(row[0])
 		if slot == "gl" and bool((KartBuilder.info["bodies"][int(build["b"])] as Dictionary).get("bike", false)):
 			continue   # (pc78) a bike has no underglow
-		outer.add_child(section_label(String(row[1])))
+		outer.add_child(_g_sub(String(row[1])) if ph else section_label(String(row[1])))
 		var gr := GridContainer.new()
 		gr.columns = 6
-		gr.add_theme_constant_override("h_separation", zi(8))
-		gr.add_theme_constant_override("v_separation", zi(8))
+		gr.add_theme_constant_override("h_separation", zi(10 if ph else 8))
+		gr.add_theme_constant_override("v_separation", zi(10 if ph else 8))
 		var L: Array = S.SLOTS[slot][1]
 		for i in L.size():
 			var it: Dictionary = L[i]
 			var own: bool = S.is_owned(slot, i)
 			var on := int(st.get(slot, 0)) == i
 			var sw := Button.new()
-			sw.custom_minimum_size = Vector2(z(52), z(52))
+			sw.custom_minimum_size = Vector2(z(44), z(44)) if ph else Vector2(z(52), z(52))
 			sw.tooltip_text = String(it["n"]) + ("" if own else " · %d coins" % int(it["p"]))
 			sw.set_meta("gkey", "st:%s:%d" % [slot, i])
 			var cl: Array = [Color("#3a2a22"), Color("#2a1c16")] if it["h"] == null else ([Color("#ff3030"), Color("#ffd22a"), Color("#3dff6a"), Color("#2ae8ff"), Color("#a040ff")] if String(it["h"]) == "rainbow" else ([Color("#ffffff"), Color(String(it["h"])), Color("#222222")] if it.has("m") else [Color(String(it["h"]))]))
@@ -3018,6 +3072,9 @@ func _garage_scene() -> void:
 				(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				(mi as MeshInstance3D).layers = 2   # the rim light (car only) skips the room: it glared on the polished concrete
 			w3.add_child(room)
+		if ResourceLoader.exists("res://assets/garage_studio/studio.glb") and not OS.has_feature("mobile"):
+			# (an iPhone: no room reflection. It is captured once as the garage opens, and on the phone it came out near black, so gold
+			# and silver looked dark and dull beside the web's (the owner, 2026-12-04); the studio's own soft-box lights light the paint)
 			var pr := ReflectionProbe.new()
 			pr.update_mode = ReflectionProbe.UPDATE_ONCE
 			pr.size = Vector3(66.0, 15.6, 56.0)
@@ -3227,6 +3284,14 @@ static func _blob_tex() -> ImageTexture:
 				img.set_pixel(x, y, Color(1, 1, 1, a))
 		_blob = ImageTexture.create_from_image(img)
 	return _blob
+
+
+## a phone draws the garage's car at two pixels a point at most, as the web does (setPixelRatio(min(DPR, 2))): an iPhone's
+## three are a quarter more work than anyone can see on a car that size
+static func _garage_px() -> float:
+	if not OS.has_feature("mobile"):
+		return 1.0
+	return minf(1.0, 2.0 / maxf(1.0, DisplayServer.screen_get_scale()))
 
 
 func _px_scale() -> float:

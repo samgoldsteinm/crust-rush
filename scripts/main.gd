@@ -2561,7 +2561,7 @@ func _toggle_fps() -> void:
 
 
 func _apply_fps() -> void:
-	Engine.max_fps = fps_cap
+	Engine.max_fps = (60 if fps_cap <= 0 else mini(60, fps_cap)) if _menu_lite else fps_cap
 	btn_fps.text = ("Frame rate: %d" % fps_cap) if fps_cap > 0 else "Frame rate: max"
 
 
@@ -2597,8 +2597,28 @@ func _scaler_name() -> String:
 	return "FSR2" if _fsr2() else ("MetalFX" if _metalfx() else ("bilinear" if is_phone else "FSR"))
 
 
+## A phone's menus (the owner, 2026-12-04: "Make the menu run at 60fps"): they hold a steady 60 frames a second instead of
+## chasing the race's rate, and the track behind them, which a phone's menus always blur, is drawn at half size (the blur
+## hides it). The garage's own car view is lighter too (menu.gd _garage_px).
+var _menu_lite := false
+func _menu_perf() -> void:
+	if not is_phone:
+		return
+	var lite: bool = menu != null and menu.visible and state != "race" and state != "countdown" and not (gfx != null and gfx.running)
+	if lite == _menu_lite:
+		return
+	_menu_lite = lite
+	_apply_fps()
+	_apply_res()
+
+
 func _apply_res() -> void:
 	var vp := get_viewport()
+	if _menu_lite:
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+		vp.scaling_3d_scale = minf(res_scale, 0.5)
+		return
 	if res_scale < 0.99:
 		if _fsr2():
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
@@ -4777,6 +4797,7 @@ func _process(dt: float) -> void:
 		if fps_counter and _fps_t <= 0.0:
 			_fps_t = 0.25
 			fps_lbl.text = "%d fps" % Engine.get_frames_per_second()
+	_menu_perf()
 	if music != null and not auto_drive:
 		music.want(map_id, "loading" if (loading != null and loading.visible) else state, paused, dt)
 	if not (menu != null and menu.visible):
