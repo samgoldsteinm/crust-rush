@@ -47,6 +47,7 @@ func _ready() -> void:
 	e.tonemap_exposure = 1.05 * (1.0 / 0.6) / 1.8
 	env.environment = e
 	w3.add_child(env)
+	Menu.relit(self, sky)   # (on a phone: the sky's light again once its shaders are ready)
 	var sun := DirectionalLight3D.new()
 	sun.light_energy = 2.4
 	sun.light_color = Color("#fff0d8")

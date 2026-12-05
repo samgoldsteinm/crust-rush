@@ -1960,8 +1960,8 @@ func _garage() -> Control:
 	_gview.own_world_3d = true
 	_gview.transparent_bg = true
 	# (a phone: 4x, as the web's antialias on an iPhone; 8x and FXAA at a phone's pixels held the garage to 35 fps)
-	_gview.msaa_3d = Viewport.MSAA_4X if OS.has_feature("mobile") else Viewport.MSAA_8X
-	_gview.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if OS.has_feature("mobile") else Viewport.SCREEN_SPACE_AA_FXAA
+	_gview.msaa_3d = Viewport.MSAA_4X if _mob() else Viewport.MSAA_8X
+	_gview.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if _mob() else Viewport.SCREEN_SPACE_AA_FXAA
 	_gview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_gview.size = Vector2i(16, 16)
 	svc.add_child(_gview)
@@ -3024,6 +3024,7 @@ func _build_changed() -> void:
 func _garage_scene() -> void:
 	# the web's garage stage: a hemisphere fill and a warm key light with soft shadows, a dark crust-brown
 	# floor disc with a cheese-yellow ring, ACES at exposure 1.05, over the panel's own background
+	gprobe = null
 	var w3 := Node3D.new()
 	_gview.add_child(w3)
 	var env := WorldEnvironment.new()
@@ -3043,6 +3044,11 @@ func _garage_scene() -> void:
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
 	e.tonemap_white = 8.0
 	e.tonemap_exposure = 1.0
+	if _mob():
+		# (the phone's renderer, drawn on a PC its way, came out about a tenth darker than the PC's garage, and without the
+		# room in the paint: a little more fill and exposure bring it level, at no cost per frame)
+		e.ambient_light_energy = 0.45
+		e.tonemap_exposure = 1.2
 	env.environment = e
 	w3.add_child(env)
 	var rim := DirectionalLight3D.new()   # (pc73) a cool rim light from behind, for the edges of the body
@@ -3072,9 +3078,9 @@ func _garage_scene() -> void:
 				(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				(mi as MeshInstance3D).layers = 2   # the rim light (car only) skips the room: it glared on the polished concrete
 			w3.add_child(room)
-		if ResourceLoader.exists("res://assets/garage_studio/studio.glb") and not OS.has_feature("mobile"):
-			# (an iPhone: no room reflection. It is captured once as the garage opens, and on the phone it came out near black, so gold
-			# and silver looked dark and dull beside the web's (the owner, 2026-12-04); the studio's own soft-box lights light the paint)
+		if ResourceLoader.exists("res://assets/garage_studio/studio.glb") and not _mob():
+			# (the room in the paint; not on an iPhone: the phone's renderer captures it darker, so gold and silver came out dark
+			# and dull (2026-12-04, and checked again 2026-12-05); there the studio's sky lights the paint, a little stronger)
 			var pr := ReflectionProbe.new()
 			pr.update_mode = ReflectionProbe.UPDATE_ONCE
 			pr.size = Vector3(66.0, 15.6, 56.0)
@@ -3087,6 +3093,8 @@ func _garage_scene() -> void:
 			pr.intensity = 1.0   # (pc104: full, as the web's envMap)
 			pr.cull_mask = 2   # (pc104) the room only: from inside the car it caught the cabin and the driver
 			w3.add_child(pr)
+			gprobe = pr
+	relit(self, sky, gprobe)
 	var fl := MeshInstance3D.new()
 	var disc := CylinderMesh.new()
 	disc.top_radius = 15.5
@@ -3300,6 +3308,35 @@ static func _blob_tex() -> ImageTexture:
 
 ## a phone draws the garage's car at two pixels a point at most, as the web does (setPixelRatio(min(DPR, 2))): an iPhone's
 ## three are a quarter more work than anyone can see on a car that size
+var gprobe: ReflectionProbe = null
+
+
+## (2026-12-05, the owner: the garage "still super dark" on the iPhone while a PC drawing the phone's way looks right.) A sky
+## that never changes has its light (the ambient fill and the reflections in the paint) worked out once, on the first frame;
+## on the phone that frame comes before its shaders are ready, so the light came out black and stayed black. On a phone, work
+## the sky's light and the room's reflection out again a moment later, and once more after that: a one-off cost, nothing per frame.
+static func relit(host: Node, sky: Sky, probe: ReflectionProbe = null) -> void:
+	if not _mob() or host == null or sky == null:
+		return
+	for t in [0.35, 1.2, 3.0]:
+		host.get_tree().create_timer(t, true).timeout.connect(func():
+			if not is_instance_valid(host) or not host.is_inside_tree():
+				return
+			var m := sky.sky_material
+			sky.sky_material = null
+			sky.sky_material = m
+			if probe != null and is_instance_valid(probe):
+				probe.update_mode = ReflectionProbe.UPDATE_ALWAYS
+				host.get_tree().create_timer(0.15, true).timeout.connect(func():
+					if is_instance_valid(probe):
+						probe.update_mode = ReflectionProbe.UPDATE_ONCE))
+
+
+## an iPhone (or a PC drawing the phone's garage for a check: CR_MOBILE=1 with the Mobile renderer)
+static func _mob() -> bool:
+	return OS.has_feature("mobile") or OS.get_environment("CR_MOBILE") != ""
+
+
 static func _garage_px() -> float:
 	if not OS.has_feature("mobile"):
 		return 1.0

@@ -2057,6 +2057,7 @@ func _build_world() -> void:
 	sky.sky_material = sm
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	env.sky = sky
+	Menu.relit(self, sky)   # (on a phone: the sky's light and reflections again once its shaders are ready)
 	# the web game's lighting: a hemisphere fill (warm cream from above), the sun, ACES tone mapping in every
 	# material, then its own grade (saturation, contrast, vignette: shaders/post.gdshader)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
