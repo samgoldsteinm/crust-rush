@@ -3264,6 +3264,18 @@ func _contact_shadow() -> void:
 	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	q.position = Vector3(lb.get_center().x, 0.012 / maxf(0.01, _gturn.scale.y), lb.get_center().z)
 	_gturn.add_child(q)
+	# the floor's own shadow under the car (shaders/garage_floor.gdshader), kept in step with the turntable in _process
+	_gsh_c = Vector3(lb.get_center().x, 0.0, lb.get_center().z)
+	if _gfloor != null:
+		var h := minf(lb.size.x, lb.size.z) * 0.5
+		_gfloor.set_shader_parameter("sh_box", Vector4(lb.size.x * 0.46, lb.size.z * 0.46, h * 1.1, 0.9))
+		_gsh_follow()
+
+
+var _gsh_c := Vector3.ZERO
+func _gsh_follow() -> void:
+	if _gfloor != null and is_instance_valid(_gturn) and _gturn.is_inside_tree():
+		_gfloor.set_shader_parameter("sh_inv", Projection((_gturn.global_transform * Transform3D(Basis(), _gsh_c)).affine_inverse()))
 
 
 static var _blob: ImageTexture = null
@@ -3325,6 +3337,7 @@ func _process(dt: float) -> void:
 				var z2 := signf(zy) * (absf(zy) - 0.18) / 0.82
 				_gzoom = clampf(_gzoom * exp(z2 * dt * 1.6), 0.32, 1.1)
 		_gturn.rotation.y = _grot
+		_gsh_follow()
 		if not _gug_P.is_empty() and _gfloor != null and is_instance_valid(_gkart):
 			# (pc77) the floor's light follows the turning car
 			var xf := _gkart.global_transform * Transform3D(Basis(), Vector3(float(_gug_P["cx"]), 0.0, float(_gug_P["cz"])))

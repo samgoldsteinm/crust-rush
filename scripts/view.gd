@@ -252,6 +252,73 @@ func item_node(name_: String) -> Node3D:
 
 # ---------------------------------------------------------------- karts
 
+## the soft dark patch on the ground right under a kart, where the sky's light cannot reach: what ambient occlusion draws on
+## Ultra on a computer. The phone has none (its renderer cannot), so there each kart got only the sun's shadow and looked
+## to float on the road. A soft dark sheet on the road under the kart, on while the occlusion is off.
+var contact_decals: Array = []
+var contact_on := false
+static var _cblob: ImageTexture
+func _contact_decal(g: Node3D, meta: Dictionary, sc: float) -> Node3D:
+	if _cblob == null:
+		var n := 64
+		var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+		for y in n:
+			for x in n:
+				var q := Vector2((x + 0.5) / n * 2.0 - 1.0, (y + 0.5) / n * 2.0 - 1.0)
+				# a rounded box (a car's footprint), dark in the middle, fading to nothing at the edge
+				# (full strength out to 0.7 of the sheet, which is the car's own edge, then gone by the sheet's edge)
+				var e := Vector2(absf(q.x), absf(q.y)) - Vector2(0.6, 0.6)
+				var d := (Vector2(maxf(e.x, 0.0), maxf(e.y, 0.0)).length() + minf(maxf(e.x, e.y), 0.0) - 0.1) / 0.3
+				var a := 0.8 * (1.0 - smoothstep(-0.35, 1.0, d))
+				img.set_pixel(x, y, Color(1, 1, 1, a))
+		img.generate_mipmaps()
+		_cblob = ImageTexture.create_from_image(img)
+	# the car's footprint, from its model as built (in g's own units)
+	var inv := g.global_transform.affine_inverse()
+	var bb := AABB()
+	var first := true
+	for mi in g.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null or not m.is_visible_in_tree():
+			continue
+		var ab: AABB = (inv * m.global_transform) * m.mesh.get_aabb()
+		bb = ab if first else bb.merge(ab)
+		first = false
+	if first:
+		bb = AABB(Vector3(-3.5, 0, -2.2), Vector3(7, 2, 4.4))
+	# a sheet just above the road (a decal only faintly tints the road, a see-through layer over the ground),
+	# tilted with the kart's body to the slope under it; hidden in the air (where the body is laid on the ground, below)
+	var q := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(bb.size.x * 1.4, bb.size.z * 1.55)
+	q.mesh = pm
+	if _cmat == null:
+		_cmat = StandardMaterial3D.new()
+		_cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_cmat.albedo_color = Color(0, 0, 0, 1)
+		_cmat.albedo_texture = _cblob
+		_cmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		_cmat.disable_fog = false
+		_cmat.render_priority = 4
+		_cmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	q.material_override = _cmat
+	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	q.position = Vector3(bb.get_center().x, 0.12 / sc, bb.get_center().z)
+	q.visible = contact_on
+	g.add_child(q)
+	contact_decals.append(q)
+	return q
+
+
+static var _cmat: StandardMaterial3D
+func set_contact(on: bool) -> void:
+	contact_on = on
+	for d in contact_decals:
+		if is_instance_valid(d):
+			(d as Node3D).visible = on
+
+
 func add_kart(k: Kart, sc_file_loader: Callable) -> void:
 	var info: Dictionary = k.info
 	var meta: Dictionary = info.get("meta", {})
@@ -277,6 +344,7 @@ func add_kart(k: Kart, sc_file_loader: Callable) -> void:
 		vertex_colours(model)
 	var sc := float(meta.get("scale", KS))
 	g.scale = Vector3.ONE * sc
+	var cq := _contact_decal(g, meta, sc)
 	var wheels: Array = []
 	for w in meta.get("wheels", []):
 		var wd: Dictionary = w
@@ -387,7 +455,7 @@ func add_kart(k: Kart, sc_file_loader: Callable) -> void:
 	if meta.get("smoke") != null:
 		var sv: Array = meta["smoke"]
 		smoke = Vector3(sv[0], sv[1], sv[2])
-	views[k] = {"g": g, "tilt": tilt, "model": model, "wheels": wheels, "flames": flames, "bub": bub, "cloves": cloves, "mz": mz, "sc": sc, "pop": false, "bf": 0.0, "cut_m": [], "ice": ice, "fan": fan, "fan_mat": fm,
+	views[k] = {"g": g, "cq": cq, "tilt": tilt, "model": model, "wheels": wheels, "flames": flames, "bub": bub, "cloves": cloves, "mz": mz, "sc": sc, "pop": false, "bf": 0.0, "cut_m": [], "ice": ice, "fan": fan, "fan_mat": fm,
 		"fxL": fxl, "fxP": fxp, "smoke": smoke, "top": float(meta.get("top", 7.0)), "axF": float(meta.get("axF", 6.0)), "axR": float(meta.get("axR", -6.0)),
 		"axW": float(meta.get("axW", 5.0)), "hover": float(meta.get("hover", 0.0)), "hglow": meta.get("hglow"), "tp": 0.0, "tr": 0.0, "fxc": 0.0, "trick_on": false, "f_ti": -1, "fglow": fglow,
 		"held": null, "held_it": "", "rx": k.x, "ry": k.y, "rz": k.wy, "rma": k.ma, "glider": glider, "ga": 0.0}
@@ -795,6 +863,8 @@ func draw_kart(k: Kart, al: float, dt: float, racing: bool, paused: bool) -> voi
 		v["tp"] = tp
 		v["tr"] = tr
 		g.transform = Transform3D(Basis(Vector3.UP, -a) * Basis(Vector3(0, 0, 1), tp) * Basis(Vector3(1, 0, 0), tr) * Basis.from_scale(scv), pos)
+		if contact_on and v.has("cq"):
+			(v["cq"] as Node3D).visible = not k.air
 	else:
 		# (Sandbox: a loop ridden the other way round, k.loop.rev, pitches the other way: web m.g.rotation.set(0,-a,-lth))
 		g.transform = Transform3D(Basis(Vector3.UP, -a) * Basis(Vector3(0, 0, 1), -lth if k.loop.has("rev") else lth) * Basis.from_scale(scv), pos)

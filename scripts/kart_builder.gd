@@ -417,6 +417,22 @@ static func describe(spec: Dictionary, ri: int) -> Dictionary:
 
 
 ## the kart for one build and driver. Returns {node, meta, sm, glider, glider_node}
+## seats the web's fit gets wrong. The Formula (web fit open, rim 1.75, scale .36) puts every driver's eyes at 2.2, the exact
+## height of the halo bar, so the bar ran through their faces and the bigger ones sat up on top of the car. Here they are a
+## little smaller with their eyes just under the bar, down in the cockpit. [scale, eye height] for the web's [scale, eye, x]
+const SEAT_FIX := {"formula": [0.30, 2.04, 0.36, 2.2, 0.35]}
+static func _seat_fix(id: String, xf: Transform3D) -> Transform3D:
+	if not SEAT_FIX.has(id):
+		return xf
+	var F: Array = SEAT_FIX[id]
+	var k := float(F[0]) / float(F[2])
+	var e := (float(F[3]) - xf.origin.y) / float(F[2])   # the character's eye height, in its own units
+	xf.basis = xf.basis.scaled_local(Vector3.ONE * k)
+	xf.origin.x = float(F[4]) + (xf.origin.x - float(F[4])) * k
+	xf.origin.y = float(F[1]) - e * float(F[0])
+	return xf
+
+
 static func build(spec: Dictionary, ri: int) -> Dictionary:
 	if not ready():
 		return {}
@@ -513,7 +529,7 @@ static func build(spec: Dictionary, ri: int) -> Dictionary:
 		var dn := dsrc.find_child("driver", true, false) as Node3D
 		if dn != null:
 			dn = dn.duplicate() as Node3D
-			var xf := _mat4(info["placeDrv"][b][ri])
+			var xf := _seat_fix(String(bd["id"]), _mat4(info["placeDrv"][b][ri]))
 			xf.origin.y += lift
 			dn.transform = xf
 			root.add_child(dn)

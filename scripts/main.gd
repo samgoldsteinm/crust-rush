@@ -3162,8 +3162,11 @@ func _start_race(cfg: Dictionary, bg := false) -> void:
 	if sfx != null and kart != null:
 		sfx.set_body(String(kart.info.get("body", "")))
 	view.setup(T, race, fx, cam, items_lib)
+	view.contact_decals = view.contact_decals.filter(func(d): return is_instance_valid(d))
 	for k in race.karts:
 		view.add_kart(k, _kart_scene)
+	if env != null:
+		view.set_contact(not env.ssao_enabled)
 	view.build_boxes()
 	view.build_world_haz(haz_lib)
 	view.build_pads()
@@ -6332,6 +6335,8 @@ func _apply_quality() -> void:
 	if env == null or sun == null:
 		return
 	env.ssao_enabled = quality >= 2 and not is_phone and ao_on
+	if view != null:
+		view.set_contact(not env.ssao_enabled)
 	env.glow_enabled = quality >= 1 or not is_phone
 	# (2026-11-16) SSIL off for good: a friend of the owner's on Ultra saw the picture break into spreading black squares (bad values
 	# from the screen-space effects, spread by the glow); Fast, with no SSIL or SSAO, was "fixed for the most part"
@@ -6358,7 +6363,8 @@ func _apply_quality() -> void:
 	env.ssil_sharpness = 0.98
 	env.ssil_normal_rejection = 1.0
 	if env.sky != null:
-		var rs := Sky.RADIANCE_SIZE_256 if plus else Sky.RADIANCE_SIZE_64
+		# (the phone's Ultra too: the sky is worked out once, so the finer reflections in glossy paint cost nothing per frame)
+		var rs := Sky.RADIANCE_SIZE_256 if plus or (is_phone and quality >= 2) else Sky.RADIANCE_SIZE_64
 		if env.sky.radiance_size != rs:
 			env.sky.radiance_size = rs
 	sun.shadow_enabled = quality >= 1 and shadows_on
