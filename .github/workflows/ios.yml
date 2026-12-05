@@ -179,7 +179,13 @@ jobs:
           # they are stamped on with a stand-in signature; Apple's signing at export keeps them
           app=$(ls -d "$RUNNER_TEMP"/CrustRush.xcarchive/Products/Applications/*.app | head -1)
           find "$app" -depth \( -name "*.dylib" -o -name "*.framework" -o -name "*.appex" \) -print0 | xargs -0 -I{} codesign --force --sign - --timestamp=none "{}" 2>/dev/null || true
-          codesign --force --sign - --timestamp=none --entitlements "$GITHUB_WORKSPACE/ios_native/CrustRush.entitlements" "$app"
+          # (no notes in that file: Apple's reader of it is strict. What each one is for: increased-memory-limit, the
+          #  big tracks and cars get more memory before iOS closes the game; game-center, the achievements, CRGame.m.
+          #  Each needs the same capability ticked for the app's ID at developer.apple.com, or the signing fails.)
+          ent="$RUNNER_TEMP/CrustRush.entitlements"
+          plutil -convert xml1 -o "$ent" "$GITHUB_WORKSPACE/ios_native/CrustRush.entitlements"
+          plutil -lint "$ent"
+          codesign --force --sign - --timestamp=none --entitlements "$ent" "$app"
           echo "--- permissions in the app:"; codesign -d --entitlements - "$app" 2>/dev/null | grep -i "key" || true
           cat > "$RUNNER_TEMP/export.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
