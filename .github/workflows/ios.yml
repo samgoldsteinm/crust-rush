@@ -111,6 +111,7 @@ jobs:
           # the tracks go in a "maps" folder inside the app, next to the game (main.gd maps_dirs)
           cp -R maps build/ios/maps && rm -f build/ios/maps/.gdignore
           cp ios_native/CRMusic.m build/ios/CRMusic.m
+          cp ios_native/CRMusicSearch.swift build/ios/CRMusicSearch.swift
           export GEM_HOME="$RUNNER_TEMP/gems"
           export GEM_PATH="$GEM_HOME:$(gem env gempath)"
           gem install xcodeproj --no-document > /dev/null
@@ -125,7 +126,10 @@ jobs:
             src = p.main_group.new_reference("CRMusic.m")
             bf = t.source_build_phase.add_file_reference(src)
             bf.settings = { "COMPILER_FLAGS" => "-fobjc-arc" }
-            t.add_system_framework(["MediaPlayer", "AVFoundation"])
+            # the Music app's own search (ios_native/CRMusicSearch.swift, MusicKit), in Swift
+            t.source_build_phase.add_file_reference(p.main_group.new_reference("CRMusicSearch.swift"))
+            t.build_configurations.each { |c| c.build_settings["SWIFT_VERSION"] = "5.0" }
+            t.add_system_framework(["MediaPlayer", "AVFoundation", "MusicKit"])
             p.save
             puts "maps folder and the Apple Music code added to #{t.name}"'
           plist=$(find build/ios -maxdepth 2 -name "*-Info.plist" | head -1)

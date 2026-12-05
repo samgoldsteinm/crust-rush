@@ -77,6 +77,8 @@ class Card extends PanelContainer:
 	var _rep: Button
 	var _list_name: Label
 	var _left: Label               # time left, as the Music app shows it ("-0:23")
+	var _waiting := ""             # the words sent to the Music app's search, until its answer comes back
+	var _wait_t := 0.0
 	var _icons := {}               # Apple's control symbols, loaded from the pictures the iPhone draws: name -> texture
 	var _iconed: Array = []        # [button, symbol name] still waiting for its symbol
 	var _shuf_on := false
@@ -294,6 +296,48 @@ class Card extends PanelContainer:
 		if term == "":
 			return
 		AppleMusic.last_q = term
+		AppleMusic.results = []
+		_status = "Searching..."
+		_show_results()
+		if _q != null:
+			_q.release_focus()
+		# on the iPhone: the Music app's own search first (MusicKit); Apple's public song search if that can't answer
+		if AppleMusic.available() and OS.get_environment("CR_MUSIC_FAKE") == "":
+			OS.set_environment("CR_MUSIC_SEARCH", "")
+			_waiting = term
+			_wait_t = 0.0
+			AppleMusic.send("search", term)
+			return
+		_web_search(term)
+
+	## the Music app's answer, read each frame while waiting (CR_MUSIC_SEARCH); falls back after 6 s or on an error
+	func _poll_search(dt: float) -> void:
+		if _waiting == "":
+			return
+		_wait_t += dt
+		var raw := OS.get_environment("CR_MUSIC_SEARCH")
+		var j = JSON.parse_string(raw) if raw != "" else null
+		if typeof(j) == TYPE_DICTIONARY and String(j.get("q", "")) == _waiting:
+			var term := _waiting
+			_waiting = ""
+			if bool(j.get("ok", false)):
+				var out: Array = []
+				for r in j.get("results", []):
+					if typeof(r) == TYPE_DICTIONARY and String(r.get("id", "")) != "":
+						out.append({"id": String(r["id"]), "title": String(r.get("title", "")), "artist": String(r.get("artist", "")), "art": String(r.get("art", ""))})
+				AppleMusic.results = out
+				_status = "" if not out.is_empty() else "No songs found"
+				_show_results()
+			else:
+				print("Apple Music search: ", j.get("err", ""), " - using the public song search")
+				_web_search(term)
+		elif _wait_t > 6.0:
+			var term := _waiting
+			_waiting = ""
+			_web_search(term)
+
+	## Apple's public song search (no MusicKit needed)
+	func _web_search(term: String) -> void:
 		if _http == null:
 			_http = HTTPRequest.new()
 			add_child(_http)
@@ -303,11 +347,6 @@ class Card extends PanelContainer:
 		if cc.length() != 2:
 			cc = "US"
 		_http.request("https://itunes.apple.com/search?media=music&entity=song&limit=100&country=%s&term=%s" % [cc, term.uri_encode()])
-		AppleMusic.results = []
-		_status = "Searching..."
-		_show_results()
-		if _q != null:
-			_q.release_focus()
 
 	func _on_results(res: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
 		var out: Array = []
@@ -471,6 +510,7 @@ class Card extends PanelContainer:
 
 	func _process(dt: float) -> void:
 		_refresh(false)
+		_poll_search(dt)
 		if _playing and _bar != null and _dur > 0.0:
 			_pos = minf(_dur, _pos + dt)
 			_show_time()

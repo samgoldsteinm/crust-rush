@@ -5,6 +5,7 @@
 //   CR_MUSIC_NATIVE  "1" once this code is in the app (scripts/apple_music.gd checks it)
 //   CR_MUSIC_CMD     commands from the game, one per line: "watch 1", "toggle", "next", "playlist <id>", "open spotify"...
 //                    read and cleared here four times a second
+//   CR_MUSIC_SEARCH  the answer to "search <words>", as JSON (CRMusicSearch.swift)
 //   CR_MUSIC_STATE   what's playing, as JSON, written here while the game's Music settings are open ("watch 1")
 // The Music app plays the songs in its own process, so they keep playing over the game's sounds (the game's audio
 // session is Ambient, which mixes with other apps).
@@ -14,6 +15,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <MediaPlayer/MediaPlayer.h>
 #include <stdlib.h>
+#import <objc/message.h>
 
 @interface CRMusic : NSObject
 @end
@@ -155,6 +157,18 @@ static NSString *crmAuth(void) {
                 [p prependQueueDescriptor:[[MPMusicPlayerStoreQueueDescriptor alloc] initWithStoreIDs:@[arg]]];
             }
         }];
+    } else if ([cmd isEqualToString:@"search"]) {
+        // the Music app's own search (CRMusicSearch.swift, MusicKit); the answer comes back in CR_MUSIC_SEARCH
+        Class c = NSClassFromString(@"CRMusicSearch");
+        SEL sel = NSSelectorFromString(@"search:done:");
+        void (^done)(NSString *) = ^(NSString *json) { setenv("CR_MUSIC_SEARCH", json.UTF8String, 1); };
+        if (c != nil && [c respondsToSelector:sel]) {
+            void (*call)(id, SEL, NSString *, id) = (void (*)(id, SEL, NSString *, id))objc_msgSend;
+            call(c, sel, arg, done);
+        } else {
+            NSData *d = [NSJSONSerialization dataWithJSONObject:@{@"q": arg, @"ok": @NO, @"err": @"no MusicKit code"} options:0 error:nil];
+            done([[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding]);
+        }
     } else if ([cmd isEqualToString:@"open"]) {
         [self openApp:arg];
     } else if ([cmd isEqualToString:@"settings"]) {
