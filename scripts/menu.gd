@@ -3500,7 +3500,7 @@ func show_modal(kind: String) -> void:
 
 
 ## the phone's sheets that are drawn smaller than the PC's (the PC's sizes filled a phone with three rows)
-const PHONE_SMALL := ["set"]
+const PHONE_SMALL := ["set", "ach"]
 const PHONE_K := 0.8
 
 
@@ -3732,10 +3732,15 @@ func _records() -> Control:
 
 ## web #achievements: twenty lifetime goals, each with its reward livery and progress
 func _achievements() -> Control:
-	var v := vbox(12)
+	# a phone (2026-12-06, the owner: "the achievement screen is still fit for the pc"): the count and Game Center go up in the
+	# title's row, and each achievement is a short card, two across, its reward's colours a small swatch at its side
+	var ph := small_sheet()
+	var v := vbox(8 if ph else 12)
 	var top := hbox(10)
 	top.add_child(label(str(Ach.n_unlocked()), f_disp, 22.0, CHEESE))
-	top.add_child(label("of %d unlocked" % Ach.LIST.size(), f_semi, 17.0, Color("#fff4dc")))
+	var of := label("of %d unlocked" % Ach.LIST.size(), f_semi, 17.0, Color("#fff4dc"))
+	of.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(of)
 	if Ach.cheat:
 		var ct := panel(box([Color("#ff6a3d"), Color("#ff6a3d")], 180.0, 6.0, Color(0, 0, 0, 0), 0.0, Vector4(8, 2, 8, 2)))
 		ct.add_child(label("CHEAT ON", f_bold, 11.0, Color("#fff4dc")))
@@ -3744,24 +3749,38 @@ func _achievements() -> Control:
 	var note := label("Every achievement unlocks a reward livery. The full pattern paints onto car bodies; karts take its colours.", f_med, 13.0, MUTED)
 	note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(note)
+	if not ph:
+		top.add_child(note)
 	# on the iPhone: the same achievements in Apple's Game Center
 	if GameCenter.available():
-		var gc: Button = button("Game Center", "ghost", 14.0, Vector4(14, 8, 14, 8))
+		var gc: Button = button("Game Center", "ghost", 13.0 if ph else 14.0, Vector4(12, 5, 12, 5) if ph else Vector4(14, 8, 14, 8))
 		gc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		gc.pressed.connect(GameCenter.show)
+		if ph:
+			var gap := Control.new()
+			gap.custom_minimum_size.x = z(6)
+			top.add_child(gap)
 		top.add_child(gc)
-	v.add_child(top)
+	if ph:
+		v.set_meta("head", top)
+		note.text = "Every one unlocks a reward livery: its full pattern on car bodies, its colours on karts."
+		v.add_child(note)
+	else:
+		v.add_child(top)
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(sc)
 	var g := GridContainer.new()
-	g.columns = 4
-	g.add_theme_constant_override("h_separation", zi(14))
-	g.add_theme_constant_override("v_separation", zi(14))
+	g.columns = 2 if ph else 4
+	g.add_theme_constant_override("h_separation", zi(10 if ph else 14))
+	g.add_theme_constant_override("v_separation", zi(10 if ph else 14))
 	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(g)
+	if ph:
+		for a in Ach.LIST:
+			g.add_child(_ach_card_phone(a))
+		return v
 	for a in Ach.LIST:
 		var won := Ach.unlocked(String(a[0]))
 		var lv := KartBuilder.livery(String(a[5])) if KartBuilder.ready() else {}
@@ -3824,14 +3843,78 @@ func _achievements() -> Control:
 	return v
 
 
+## one achievement on a phone: a short card, the reward's colours as a rounded swatch on its left (with the padlock until
+## won), the name, what to do, the item it also unlocks, the progress bar, and the reward livery's name by the progress
+func _ach_card_phone(a: Array) -> Control:
+	var won := Ach.unlocked(String(a[0]))
+	var lv := KartBuilder.livery(String(a[5])) if KartBuilder.ready() else {}
+	var card := panel(box([Color(1, 0.957, 0.863, 0.06), Color(1, 0.957, 0.863, 0.015)], 160.0, 14.0, Color(0.97, 0.79, 0.28, 0.6) if won else Color(1, 0.957, 0.863, 0.12), 1.0, Vector4(10, 10, 12, 10)))
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var h := hbox(12)
+	card.add_child(h)
+	var sw := _LivSwatch.new()
+	sw.cols = [Color(String(lv.get("A", "#5a4a40"))), Color(String(lv.get("B", "#5a4a40"))), Color(String(lv.get("C", "#5a4a40")))]
+	sw.radius = z(10.0)
+	sw.round_all = true
+	sw.custom_minimum_size = Vector2(z(74), z(74))
+	sw.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	h.add_child(sw)
+	if not won:
+		var lk := _Lock.new()
+		lk.size = Vector2(z(14), z(14))
+		lk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sw.lock = lk
+		sw.add_child(lk)
+	var body := vbox(3)
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(body)
+	body.add_child(label(String(a[1]), f_bold, 17.0, Color("#fff4dc")))
+	var dl := label(String(a[2]), f_med, 13.0, MUTED)
+	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(dl)
+	if String(a[6]) != "":
+		var rt := RichTextLabel.new()
+		rt.bbcode_enabled = true
+		rt.fit_content = true
+		rt.scroll_active = false
+		rt.add_theme_font_override("normal_font", f_med)
+		rt.add_theme_font_override("bold_font", f_bold)
+		rt.add_theme_font_size_override("normal_font_size", zi(13))
+		rt.add_theme_font_size_override("bold_font_size", zi(13))
+		rt.add_theme_color_override("default_color", MUTED)
+		rt.text = "Also unlocks the [b][color=#fff4dc]%s[/color][/b] item" % String(Ach.ITEM_NAMES.get(String(a[6]), a[6]))
+		body.add_child(rt)
+	var nd := Ach.need(a)
+	var val := float(nd) if Ach.cheat else minf(Ach.value(a), float(nd))
+	var bar := _Bar.new()
+	bar.f = 1.0 if won else val / maxf(1.0, float(nd))   # (won before its count was kept: still a full bar)
+	bar.custom_minimum_size = Vector2(0, z(6))
+	var bm := MarginContainer.new()
+	bm.add_theme_constant_override("margin_top", zi(3))
+	bm.add_child(bar)
+	body.add_child(bm)
+	var shown := ("%d:%02d" % [int(val) / 60, int(val) % 60]) if String(a[3]) == "glide" else str(int(val))
+	var need_s := ("%d:%02d" % [nd / 60, nd % 60]) if String(a[3]) == "glide" else str(nd)
+	var won_txt := "Unlocked by cheat code" if Ach.cheat and not (Ach.d["u"] as Dictionary).has(String(a[0])) else "Unlocked"
+	var pr := hbox(8)
+	var st := label((won_txt if won else "%s / %s" % [shown, need_s]), f_med, 13.0, Color("#7fe07a") if won else MUTED)
+	st.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pr.add_child(st)
+	var rw := label(String(lv.get("name", a[5])).to_upper(), f_bold, 13.0, CHEESE if won else MUTED)
+	pr.add_child(rw)
+	body.add_child(pr)
+	return card
+
+
 class _LivSwatch extends Control:
 	## a reward livery's colours, diagonal, rounded at the top (the web shows the livery painted on a car)
 	var cols: Array = []
 	var radius := 16.0
+	var round_all := false   # (a phone's small swatch: every corner rounded)
 	var lock: Control = null
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
-		var pts := CssBox.outline(r, Vector4(radius, radius, 0, 0))
+		var pts := CssBox.outline(r, Vector4(radius, radius, radius, radius) if round_all else Vector4(radius, radius, 0, 0))
 		var pc := PackedColorArray()
 		for p in pts:
 			var t := clampf((p.x / maxf(1.0, size.x) + p.y / maxf(1.0, size.y)) * 0.5, 0.0, 1.0)
