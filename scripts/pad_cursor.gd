@@ -84,12 +84,20 @@ func ui_up() -> bool:
 # ---- touch scrolling (iPhone). Godot's scroll areas only follow a finger that lands on empty space: every button takes the touch
 # for itself, so a list made of buttons (driver select, the garage, Settings) could not be dragged. Here a finger that moves
 # mostly up or down scrolls the list it started on, whatever it landed on; the button under it is let go, so lifting the finger
-# does not press it; a flick keeps it gliding. A finger that barely moves is still a tap.
+# does not press it; a flick keeps it gliding, and a finger put down on a gliding list only stops it (as on an iPhone). A finger
+# that barely moves is still a tap.
+# (2026-12-05, the owner: "it's reading the scrollings as clicking". The button used to be let go with a made-up pointer move
+# far off screen, but Godot holds pointer moves back and merges them, so the card never heard it, still thought the finger was
+# on it, and was picked on the lift. Now the button itself is told to drop the press: switched off and straight back on.)
 var _t_sc: ScrollContainer = null   # the list under the finger
 var _t_from := Vector2.ZERO
+var _t_down := Vector2.ZERO         # where the finger went down
 var _t_start := 0.0
+var _t_sv0 := 0.0                   # the list's scroll when it went down
 var _t_on := false                  # the finger is scrolling it
 var _t_no := false                  # it went sideways first (a slider): not a scroll
+var _t_stop := false                # it went down on a gliding list: it only stops it
+var _t_btn: BaseButton = null       # the button it went down on
 var _t_vel := 0.0
 var _t_us := 0
 var _fl_sc: ScrollContainer = null  # gliding after a flick
@@ -105,25 +113,35 @@ func _touch_scroll(ev: InputEvent) -> bool:
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return false
 		if mb.pressed:
+			var gliding := _fl_sc if _fl_sc != null and is_instance_valid(_fl_sc) else null
 			_fl_sc = null
 			_t_on = false
 			_t_no = false
 			_t_vel = 0.0
 			_t_from = mb.position
+			_t_down = mb.position
+			_t_btn = null
 			_t_sc = _scroll_at(mb.position)
+			_t_stop = gliding != null and _t_sc == gliding
 			if _t_sc != null:
 				_t_start = float(_t_sc.scroll_vertical)
+				_t_sv0 = _t_start
+				# the button it lands on, once the press has reached it (the menus get this press after this node)
+				_find_btn.call_deferred()
 			return false
-		var was := _t_on
-		if was and _t_sc != null and is_instance_valid(_t_sc) and absf(_t_vel) > 120.0:
+		# the finger is lifted: a scroll (or a stop) lets go of the button first, so the lift that follows presses nothing
+		var was := _t_on or _t_stop
+		if _t_on and _t_sc != null and is_instance_valid(_t_sc) and absf(_t_vel) > 120.0:
 			_fl_sc = _t_sc
 			_fl_v = clampf(_t_vel, -6000.0, 6000.0)
 			_fl_y = float(_t_sc.scroll_vertical)
-		_t_on = false
-		_t_sc = null
 		if was:
-			_let_go(true)   # the button the finger is over is not pressed
-		return was
+			_let_go()
+		_t_on = false
+		_t_stop = false
+		_t_sc = null
+		_t_btn = null
+		return false   # (the lift still goes on, so Godot lets go of the finger as usual)
 	var mm := ev as InputEventMouseMotion
 	if _t_sc == null or not is_instance_valid(_t_sc) or not _t_sc.is_visible_in_tree() or (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) == 0:
 		return false
@@ -131,19 +149,19 @@ func _touch_scroll(ev: InputEvent) -> bool:
 	var now := Time.get_ticks_usec()
 	if not _t_on:
 		if _t_no:
-			return false
+			return _t_stop
 		var vs := get_viewport().get_visible_rect().size
 		var dz := maxf(8.0, minf(vs.x, vs.y) * 0.022)
 		if absf(d.x) > dz and absf(d.x) > absf(d.y):
 			_t_no = true
-			return false
+			return _t_stop
 		if absf(d.y) <= dz:
-			return false
+			return _t_stop   # (a finger that stopped a glide doesn't wobble the card under it either)
 		_t_on = true
 		_t_from = mm.position
 		_t_start = float(_t_sc.scroll_vertical)
 		_t_us = now
-		_let_go(false)
+		_let_go()
 	_t_sc.scroll_vertical = int(round(_t_start - (mm.position.y - _t_from.y)))
 	var dt := float(now - _t_us) / 1000000.0
 	_t_us = now
@@ -175,23 +193,38 @@ func _scroll_at(p: Vector2) -> ScrollContainer:
 	return best
 
 
-## the button under the finger lets go without being pressed: the pointer leaves it (and, at the end, is lifted away from it)
-func _let_go(up: bool) -> void:
-	var e: InputEvent
-	if up:
-		var b := InputEventMouseButton.new()
-		b.button_index = MOUSE_BUTTON_LEFT
-		b.pressed = false
-		e = b
-	else:
-		var m := InputEventMouseMotion.new()
-		m.button_mask = MOUSE_BUTTON_MASK_LEFT
-		e = m
-	var far := Vector2(-4000, -4000)
-	(e as InputEventMouse).position = far
-	(e as InputEventMouse).global_position = far
-	e.device = 7   # (not the touch's own: this handler leaves it alone)
-	Input.parse_input_event(e)
+## the button the finger went down on: the innermost one under that point, in the list
+func _btn_at(p: Vector2) -> BaseButton:
+	if _t_sc == null or not is_instance_valid(_t_sc):
+		return null
+	var best: BaseButton = null
+	for n in _t_sc.find_children("*", "BaseButton", true, false):
+		var b := n as BaseButton
+		if b.is_visible_in_tree() and not b.disabled and b.get_global_rect().has_point(p):
+			best = b   # (later in the list = drawn on top / deeper)
+	return best
+
+
+func _find_btn() -> void:
+	if _t_btn == null and _t_sc != null:
+		_t_btn = _btn_at(_t_down)
+		if _t_stop:
+			_let_go()
+
+
+## the button under the finger drops its press without being pressed. Godot's buttons forget a press in the making when they are
+## switched off, so it is switched off and straight back on (in the same moment: nothing shows).
+func _let_go() -> void:
+	if _t_btn == null and _t_sc != null and is_instance_valid(_t_sc):
+		# not looked at yet (all in one moment): where that card is now the list has moved
+		_t_btn = _btn_at(_t_down - Vector2(0, float(_t_sc.scroll_vertical) - _t_sv0))
+	var b := _t_btn
+	if b == null or not is_instance_valid(b) or b.disabled:
+		return
+	b.disabled = true
+	b.disabled = false
+	if b.has_focus():
+		b.release_focus()   # (a scroll highlights nothing: the finger only gave it the focus by landing on it)
 
 
 func _glide(dt: float) -> void:
