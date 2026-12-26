@@ -42,11 +42,12 @@ title() { adb exec-out screencap -p > /tmp/t.png; python3 -c "
 from PIL import Image
 print(' '.join('1' if p > 150 else '0' for p in Image.open('/tmp/t.png').convert('L').crop((90, 5, 520, 75)).resize((86, 14)).getdata()))"; }
 go() {   # taps the button in the top right corner and waits for the next screen (its title changes): the emulator is slow
-  local a b i; a=$(title); adb shell input tap 1072 44
+  local a b i; a=$(title); adb shell input tap 1072 56
   for i in $(seq 40); do
     sleep 5; b=$(title)
     [ "$(python3 -c "import sys; a, b = sys.argv[1].split(), sys.argv[2].split(); print(sum(x != y for x, y in zip(a, b)) > 60)" "$a" "$b")" = True ] && break
   done
+  [ "$i" -lt 40 ] || { echo "::error::the next screen never came"; bad=1; }
   echo "next screen after about $((i * 5)) s"; sleep 15
 }
 tap 310 240 12; shot 03_username     # Choose driver: a new player is asked for a name first
