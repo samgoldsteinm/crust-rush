@@ -1455,7 +1455,7 @@ func _mark_card(b: Button, on: bool, tall := false) -> void:
 		st = box([Color(1, 0.54, 0.12, 0.12), Color(0.88, 0.27, 0.17, 0.08)], 160.0, r, CHEESE, 3.0, Vector4(8, 8, 8, 8))
 		st.shadow(Vector2(0, 0), 16.0, Color(0.97, 0.79, 0.28, 0.4))
 	var hv := st
-	if not on:
+	if not on and not phone_menu():   # (a phone: nothing hovers, and the last card a swipe touched stayed lit)
 		hv = box([Color(1, 0.957, 0.863, 0.12), Color(1, 0.957, 0.863, 0.04)], 160.0, r, Color(1, 0.957, 0.863, 0.3), 1.5, Vector4(8, 8, 8, 8))
 	b.add_theme_stylebox_override("normal", st)
 	b.add_theme_stylebox_override("hover", hv)
@@ -2656,6 +2656,8 @@ func _stats_show(prev: Dictionary) -> void:
 ## a part card shows what it would do to the stats while it's highlighted or under the mouse
 func _preview_on(c: Control, key: String, idx: int) -> void:
 	var on := func():
+		if phone_menu() and not _pad_mode:
+			return   # (a finger leaves the "mouse" on the last card it touched: after a swipe the panel showed that card's numbers, not your kart's)
 		var b := build.duplicate()
 		b[key] = idx
 		_stats_show(b)
@@ -3265,7 +3267,10 @@ func _frame_garage_cam(dt := 0.0) -> void:
 		asp = float(_gview.size.x) / float(_gview.size.y)
 	var vh := deg_to_rad(15.0)
 	var hh := atan(tan(vh) * asp)
-	var d0 := _grad / sin(minf(vh, hh)) * (0.95 if _gbig else 0.84) * _gzc
+	# (a tablet's window is nearly square, and a car side-on ran out of it: further back there, and in the middle: the stats panel
+	# is below the car, not beside it. A phone's and a PC's, 1.3 and wider, are as they were)
+	var sq := 0.0 if _gbig else clampf((1.3 - asp) / 0.25, 0.0, 1.0)
+	var d0 := _grad / sin(minf(vh, hh)) * (0.95 if _gbig else lerpf(0.84, 1.04, sq)) * _gzc
 	var el0 := 0.22 + _gpc
 	# (pc101, web patch 87) under the room's ceiling: closer first (not nearer than 1.7 x the radius), then no higher
 	var yM := 12.6
@@ -3274,7 +3279,7 @@ func _frame_garage_cam(dt := 0.0) -> void:
 		d = maxf(minf(d0, _grad * 1.7), (yM - _gcy) / sin(el0))
 	var el := minf(el0, asin(clampf((yM - _gcy) / d, -1.0, 1.0)))
 	var hz := cos(el) * d
-	var sh := 0.0 if _gbig else _grad * 0.34 * minf(1.0, asp / 1.3)
+	var sh := 0.0 if _gbig else _grad * 0.34 * minf(1.0, asp / 1.3) * (1.0 - sq)
 	_gcam.near = maxf(0.5, minf(d - _grad * 1.6, d * 0.25))
 	_gcam.far = maxf(200.0, d * 8.0)
 	_gcam.look_at_from_position(Vector3(hz * 0.756 - sh * 0.654, _gcy + sin(el) * d, hz * 0.654 + sh * 0.756), Vector3(-sh * 0.654, _gcy - (0.0 if _gbig else _grad * 0.16), sh * 0.756), Vector3.UP)
