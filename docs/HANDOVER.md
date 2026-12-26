@@ -1752,7 +1752,7 @@ Release scripts (2026-11-13): `tools/release_web.py "<title>"` publishes the bui
 `tools/release_pc.py "<title>"` does the PC steps above in order (export, wait, build, wait) and takes about an hour: run it in the
 background, one at a time. Both refuse to push if someone else has pushed.
 
-PC toolchain on this PC (2026-11-12): Godot 4.7.2 at `D:\crust-rush\tools\godot` (console exe for headless tests). Tracks, garage and
+PC toolchain on this PC (2026-11-12): Godot 4.8 at `E:\godot\4.8` since 2026-12-26 (console exe for headless tests; 4.7.2 is still at `D:\crust-rush\tools\godot`; the GitHub builds use 4.8 too). Tracks, garage and
 textures come from the public `maps` release (download with curl into `godot/maps`, `godot/assets/garage`, `godot/assets/hd/cc0`); a single
 track can be exported locally with `WEB=D:/crust-rush/app OUT=D:/crust-rush/godot/maps MI=<n> py.cmd tools/ciexport.py`.
 `tests/room.tscn` photographs a track from fixed cameras (same camera numbers as the web's `shots.py`), `tests/hazlvl.tscn` checks trap
