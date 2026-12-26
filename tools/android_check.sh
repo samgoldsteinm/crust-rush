@@ -24,7 +24,11 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell wm size 1200x540; adb shell wm density 210   # (a 2400 x 1080 phone's layout with a quarter of the drawing; sideways)
 adb logcat -G 16M; adb install -r "$1" || exit 1
 adb logcat -c
-adb shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+sleep 20   # (a phone that has only just started drops the first app opened on it)
+for i in 1 2 3; do
+  adb shell am start -W -n $pkg/com.godot.game.GodotAppLauncher | tail -4; sleep 6
+  adb shell pidof $pkg > /dev/null && break
+done
 ready=0
 for i in $(seq 60); do
   sleep 5

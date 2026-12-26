@@ -143,7 +143,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gpu: [swiftshader_indirect, lavapipe]
+        android: [34, 37]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -158,17 +158,29 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
-          img="system-images;android-34;google_apis;x86_64"
+          sdkmanager --list 2>/dev/null | grep -oE "system-images;android-${{ matrix.android }}[^ ]*x86_64" | sort -u | tee images.txt
+          img=$(grep -E ";(google_apis|google_apis_ps16k|default);" images.txt | head -1)
+          echo "using $img"
           (yes || true) | sdkmanager --install emulator "$img" > /dev/null
           echo no | avdmanager create avd -n t -k "$img" -d pixel_7 --force
           printf 'hw.ramSize=8192\nhw.cpu.ncore=4\ndisk.dataPartition.size=8G\n' >> "$ANDROID_AVD_HOME/t.avd/config.ini"
-          emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu ${{ matrix.gpu }} -memory 8192 -cores 4 > emu.log 2>&1 &
+          emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu lavapipe -memory 8192 -cores 4 > emu.log 2>&1 &
           timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          python3 - <<'PY'
+          import zipfile
+          z = zipfile.ZipFile("CrustRush-emulator.apk")
+          for n in z.namelist():
+              if n.startswith("assets/") and not n.startswith("assets/maps/") and z.getinfo(n).file_size < 200000:
+                  b = z.read(n)
+                  i = b.find(b"enable_frame_pacing")
+                  if i >= 0:
+                      print("frame pacing in", n, "=", b[i + 19:i + 31])
+          PY
           bash tools/android_check.sh CrustRush-emulator.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: emulator-shots-${{ matrix.gpu }}
+          name: emulator-shots-${{ matrix.android }}
           path: |
             shots
             emu.log
