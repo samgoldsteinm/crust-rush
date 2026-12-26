@@ -79,6 +79,35 @@ static func first_res(screen: Vector2i, tier: int) -> float:
 	return clampf(snappedf(sqrt((1.5e6 if tier >= 1 else 1.1e6) / px), 0.05), 0.5, 1.0)
 
 
+## a frame of a race that took over a tenth of a second, in Android's log with what the drawing server built meanwhile (graphics
+## programs: each new kind of surface or drawing size needs its own the first time) and what the game's own code took
+static var _hx_at := 0
+static var _hx_t := 0.0
+static var _hx_n := 0
+
+
+static func _built() -> int:
+	var n := 0
+	for k in [RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW]:
+		n += RenderingServer.get_rendering_info(k)
+	return n
+
+
+static func watch(dt: float, racing: bool, where: String) -> void:
+	if not on() and OS.get_environment("CR_HITCH") == "":
+		return
+	var now := Time.get_ticks_usec()
+	var ms := (now - _hx_at) / 1000.0
+	_hx_at = now
+	_hx_t += dt
+	if racing and ms > 100.0 and ms < 20000.0:
+		print("ANDROID slow frame: %d ms, %s, %d programs built, game code %.0f ms, physics %.0f ms" % [int(ms), where, _built() - _hx_n, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0])
+		_hx_t = 1.0
+	if _hx_t >= 0.5:
+		_hx_t = 0.0
+		_hx_n = _built()
+
+
 ## the phone's memory in GB (Godot answers -1 on Android, so the system is asked: its number of memory pages times their size)
 static func memory_gb() -> float:
 	if not on():

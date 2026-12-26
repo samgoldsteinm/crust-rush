@@ -33,7 +33,7 @@ const CLASSES := [["small", "50cc"], ["medium", "100cc"], ["large", "200cc"], ["
 const CLS_NOTE := {"small": "50cc: a relaxed speed for learning the tracks.", "medium": "100cc: the standard race speed.", "large": "200cc: much faster karts and sharper rivals.", "reverse": "Every track runs backwards at 200cc speed."}
 const MODE_NOTE := {"lss": "Last Slice Standing: every 30 seconds, the racer in last place is out. Keep racing until one slice is left.",
 	"bb": "Balloon Battle: everybody starts with five balloons. Pop a rival's balloon with a pepperoni for a point. Lose all five and you come back with three, then with one; lose that one and you are out. The last driver left wins.",
-	"sb": "Sandbox: drive anywhere, no race and no clock. One world: the house, and beyond the garage door every track of the game. Drive anywhere in the rooms and on the pizzas; warp tunnels lead from place to place. Gold coins lead the way; pepperoni coins are hidden everywhere. The map travels fast: Select on a controller, M on a keyboard, or Map in the pause menu. Park stops the car."}
+	"sb": "Sandbox: drive anywhere, no race and no clock. One world: the house, and beyond the garage door every track of the game. Drive anywhere in the rooms and on the pizzas; warp tunnels lead from place to place. Gold coins lead the way; pepperoni coins are hidden everywhere. The map travels fast: Map in the pause menu, Select on a controller, or M on a keyboard. Park stops the car."}
 const CUPS := [["Margherita Cup", "#f7c948"], ["Supreme Cup", "#3f9a35"], ["Deep Dish Cup", "#e0452c"], ["Meat Lover's Cup", "#b06a3c"], ["Neon Cup", "#3ff0ff"], ["Miniature Mayhem Cup", "#ff6a12"]]
 
 var f_disp: Font
@@ -1245,7 +1245,7 @@ func _driver(p2 := false) -> Control:
 		crow.add_child(cbtn)
 		v.add_child(crow)
 		if not ph:
-			v.add_child(para("Player 1 drives with the keyboard and every other controller. Player 2 races this driver's own kart.", 13.0, MUTED, 900.0))
+			v.add_child(para("" + ("Player 1 drives with the touch screen and every other controller." if phone_menu() else "Player 1 drives with the keyboard and every other controller.") + " Player 2 races this driver's own kart.", 13.0, MUTED, 900.0))
 	else:
 		v.add_child(_step_head("‹ Sandbox" if shop else ("‹ Room" if net != "" else "‹ Back"), "home", "Step 1 of 3" if three else "Step 1 of 2", "Choose your driver", nx_t, nx_f))
 	if net != "":
@@ -2289,7 +2289,7 @@ func _garage() -> Control:
 				grid.add_child(lc)
 			if shown.is_empty():
 				var bname := String(I["bodies"][int(build["b"])]["name"])
-				var em := para(("No favourites for the %s yet. Click the heart on any livery, or press X on a controller, to keep it here." % bname) if liv_cat == "fav" else "Nothing here for this body.", 13.0, MUTED, 420.0)
+				var em := para(("No favourites for the %s yet. " % bname + ("Tap" if phone_menu() else "Click") + " the heart on any livery, or press X on a controller, to keep it here.") if liv_cat == "fav" else "Nothing here for this body.", 13.0, MUTED, 420.0)
 				grid.add_child(em)
 			var lv := KartBuilder.livery(cur_t)
 			var bn := String(I["bodies"][int(build["b"])]["name"])

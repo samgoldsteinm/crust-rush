@@ -1670,7 +1670,7 @@ func _sbi_title(mi: int) -> String:
 func _sbi_ask_open() -> void:
 	var mi := int(_map_info(map_id).get("mi", -1))
 	sbi_ask = {"mi": mi}
-	_sbi_card(["Race on " + _sbi_title(mi), "With friends: everyone in the room is asked to join you here.", "1 friends · 2 alone · Esc cancel · controller: up friends, down alone"],
+	_sbi_card(["Race on " + _sbi_title(mi), "With friends: everyone in the room is asked to join you here.", "Controller: up friends, down alone" if is_phone else "1 friends · 2 alone · Esc cancel · controller: up friends, down alone"],
 		[["Race with friends", _sbi_pick.bind("f"), true], ["Race alone", _sbi_pick.bind("a"), false], ["Cancel", _sbi_pick.bind("c"), false]])
 
 
@@ -2016,6 +2016,7 @@ func load_map(id: String) -> bool:
 	cull_list.clear()
 	T = nt
 	map_id = id
+	_dyn_load(id)
 	world = Node3D.new()
 	world.name = "World"
 	add_child(world)
@@ -2609,54 +2610,58 @@ var _fps_hist_t := 0.0
 var _cool_t := 0.0
 
 
-## Android, Frame rate on Auto: a race that can't hold 60 frames a second draws its 3D view a step smaller, up to three steps, and the
-## next track starts at full size again. (The chips differ so much, and the tracks too: the owner's tablet draws a neon track in 9 ms
-## and a snowy one in 24.) The graphics tests measure without it
+## Android, Frame rate on Auto: a track whose race couldn't hold 60 frames a second draws its 3D view a step smaller the next time it
+## loads, down to three steps, and goes back up when a step brought nothing. (The chips differ so much, and the tracks too: the
+## owner's tablet draws a neon track in 9 ms and a snowy one in 24.) Only while a track loads: a new size makes the chip build all
+## its picture buffers again, which froze a race there for 0.4 to 1.3 seconds (2026-12-26). The graphics tests measure without it
 var _dyn := 1.0
 var _dyn_map := ""
+var _dyn_by := {}        # track -> its share of the resolution, for as long as the game is open
+var _dyn_was := {}       # track -> the frame rate of its race before the last step
+var _dyn_stop := {}      # track -> settled
 var _dyn_n := 0
-var _dyn_low := 0
 var _dyn_t := 0.0
-var _dyn_was := 0.0     # the frame rate before the last step
-var _dyn_stop := false   # no more steps on this track
 
 
 func _auto_res(dt: float) -> void:
-	if _dyn_map != map_id:
-		_dyn_map = map_id
-		_dyn_low = 0
-		_dyn_was = 0.0
-		_dyn_stop = false
-		if _dyn < 1.0:
-			_dyn = 1.0
-			_apply_res()
-	if not Droid.on() or fps_cap != 0 or state != "race" or paused or _dyn_stop or (gfx != null and gfx.running):
-		_dyn_low = 0
+	if not Droid.on() and OS.get_environment("CR_DYN") == "":
+		return
+	if gfx != null and gfx.running:
 		_dyn_t = 0.0
 		_dyn_n = 0
 		return
-	_dyn_t += dt
-	_dyn_n += 1
-	if _dyn_t < 2.0:
+	if state == "race" and not paused:
+		if fps_cap == 0:
+			_dyn_t += dt
+			_dyn_n += 1
 		return
-	var f := _dyn_n / _dyn_t
+	if state == "countdown" or paused or _dyn_map == "" or _dyn_t < 30.0:
+		return
+	var f := _dyn_n / _dyn_t   # a whole race's, once it is over
 	_dyn_t = 0.0
 	_dyn_n = 0
-	_dyn_low = _dyn_low + 1 if f < 56.0 else 0
-	if _dyn_low >= 3:   # (six seconds in a row: not one slow moment)
-		_dyn_low = 0
-		if _dyn_was > 0.0 and f < _dyn_was * 1.04:
-			# the last step brought nothing: the processor is what's slow here, not the pixels, so the sharper picture comes back
-			_dyn = minf(1.0, _dyn + 0.1)
-			_dyn_stop = true
-			_apply_res()
-			print("ANDROID 3D view back to %d%%: smaller was no faster (race fps %.1f)" % [int(round(get_viewport().scaling_3d_scale * 100.0)), f])
-			return
-		_dyn_was = f
-		_dyn -= 0.1
-		_dyn_stop = _dyn < 0.65
+	if f >= 56.0 or _dyn_stop.has(_dyn_map):
+		return
+	var was := float(_dyn_was.get(_dyn_map, 0.0))
+	var k := float(_dyn_by.get(_dyn_map, 1.0))
+	if was > 0.0 and f < was * 1.04:
+		_dyn_by[_dyn_map] = minf(1.0, k + 0.1)   # (the last step brought nothing: the processor is slow here, not the pixels)
+		_dyn_stop[_dyn_map] = true
+	elif k > 0.75:
+		_dyn_by[_dyn_map] = k - 0.1
+		_dyn_was[_dyn_map] = f
+	print("ANDROID %s ran at %.1f fps: next time its 3D view at %d%% of the setting" % [_dyn_map, f, int(round(float(_dyn_by[_dyn_map]) * 100.0))])
+
+
+## a track is loading (behind the loading picture)
+func _dyn_load(id: String) -> void:
+	_dyn_map = id
+	_dyn_t = 0.0
+	_dyn_n = 0
+	var k := float(_dyn_by.get(id, 1.0)) if fps_cap == 0 else 1.0
+	if absf(k - _dyn) > 0.01:
+		_dyn = k
 		_apply_res()
-		print("ANDROID 3D view a step smaller: %d%% (race fps %.1f)" % [int(round(get_viewport().scaling_3d_scale * 100.0)), f])
 
 
 func _auto_fps(dt: float) -> void:
@@ -3618,7 +3623,7 @@ func _fin_ui(on: bool) -> void:
 			r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			fin_ui.add_child(r)
 		var l := Label.new()
-		l.text = "Press any key to skip"
+		l.text = "Tap to skip" if is_phone else "Press any key to skip"
 		l.add_theme_font_size_override("font_size", 14)
 		l.add_theme_color_override("font_color", Color(1, 0.96, 0.86, 0.66))
 		l.anchor_left = 1.0
@@ -4198,7 +4203,7 @@ func _web_changed(msg: String) -> void:
 ## the host started loading a race: load the same track and grid, then wait for everyone (web netBeginLoad)
 func _web_load(c: Dictionary) -> String:
 	if String(c.get("cls", "")) == "reverse":
-		return "This race runs the track in reverse, which the PC version can't do yet. Ask the host for 50cc, 100cc or 200cc."
+		return "This race runs the track in reverse, which this version can't do yet. Ask the host for 50cc, 100cc or 200cc."
 	var mid := _map_by_mi(int(c.get("mi", -1)))
 	if mid == "":
 		return "This race is on a track that isn't in your maps folder."
@@ -4974,6 +4979,7 @@ func _zone(p: Vector2) -> String:
 
 func _process(dt: float) -> void:
 	_auto_fps(dt)
+	Droid.watch(dt, (state == "race" or state == "countdown") and not paused, "%s %s at %.1f s" % [map_id, state, race.race_time if race != null else 0.0] if race != null else "")
 	if web != null:
 		web.poll()
 	_dev_frame()
