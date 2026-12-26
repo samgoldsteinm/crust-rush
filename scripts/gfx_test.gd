@@ -248,7 +248,7 @@ func run_costs() -> void:
 	_overlay()
 	var maps: Array = []
 	var t0 := Time.get_ticks_msec()
-	for id in COST_MAPS:
+	for id in (COST_MAPS if OS.get_environment("CR_COST_MAPS") == "" else Array(OS.get_environment("CR_COST_MAPS").split("+"))):
 		if _stop:
 			break
 		if main._map_info(id).is_empty():
@@ -273,7 +273,10 @@ func run_costs() -> void:
 		var rows: Array = []
 		var tests := ["shadows", "scenery", "karts", "glow", "msaa", "res67"]
 		var names := {"shadows": "No shadows", "scenery": "No scenery (track, hills, buildings)", "karts": "No karts, drivers, items or effects",
-			"glow": "No glow", "msaa": "No edge smoothing (MSAA)", "res67": "Resolution 67%"}
+			"glow": "No glow", "msaa": "No edge smoothing (MSAA)", "res67": "Resolution 67%",
+			"props": "No trees, bushes or rocks", "ground": "No ground, hills or buildings (trees stay)", "propsh": "Trees cast no shadow", "hud": "No race display", "post": "No final colour pass", "res50": "Resolution 50%"}
+		if OS.get_environment("CR_COST_MAPS") != "":   # (over the cable: finer, for one track)
+			tests = ["props", "ground", "propsh", "shadows", "karts", "hud", "post", "glow", "msaa", "res50"]
 		var bases: Array = []
 		bases.append(await _cost_measure())
 		for k in tests:
@@ -287,7 +290,7 @@ func run_costs() -> void:
 			bases.append(base_after)
 			var base := (float(bases[bases.size() - 2]["ms_avg"]) + float(base_after["ms_avg"])) * 0.5
 			rows.append({"what": names[k], "key": k, "base_ms": snappedf(base, 0.01), "off_ms": off["ms_avg"], "saves_ms": snappedf(base - float(off["ms_avg"]), 0.01),
-				"off_fps": off["fps_avg"], "off_primitives": off["primitives"], "off_draws": off["draw_calls"]})
+				"off_fps": off["fps_avg"], "gpu_on": base_after["gpu_ms_avg"], "gpu_off": off["gpu_ms_avg"], "off_primitives": off["primitives"], "off_draws": off["draw_calls"]})
 		get_tree().paused = false
 		maps.append({"id": id, "name": String(main._map_info(id)["name"]), "base": bases[0], "rows": rows})
 	get_tree().paused = false
@@ -362,9 +365,36 @@ func _cost_off(k: String) -> Callable:
 			var was := vp.msaa_3d
 			vp.msaa_3d = Viewport.MSAA_DISABLED
 			return func(): vp.msaa_3d = was
-		"res67":
+		"props", "ground":
+			var hid: Array = []
+			for c in main.world.get_children():
+				if c is Node3D and not (c is Light3D) and (c as Node3D).visible and (String(c.name).begins_with("Props") == (k == "props")):
+					hid.append(c)
+					(c as Node3D).visible = false
+			return func():
+				for c in hid:
+					if is_instance_valid(c):
+						c.visible = true
+		"propsh":
+			var cast: Array = []
+			for c in main.world.find_children("*", "MultiMeshInstance3D", true, false):
+				if (c as GeometryInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+					cast.append(c)
+					(c as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			return func():
+				for c in cast:
+					if is_instance_valid(c):
+						c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		"hud":
+			main.hud.visible = false
+			return func(): main.hud.visible = true
+		"post":
+			var was: bool = main.post.visible
+			main.post.visible = false
+			return func(): main.post.visible = was
+		"res67", "res50":
 			var was: float = main.res_scale
-			main.res_scale = 0.67
+			main.res_scale = 0.67 if k == "res67" else 0.5
 			main._apply_res()
 			return func():
 				main.res_scale = was

@@ -86,7 +86,7 @@ static func test_args() -> void:
 	OS.execute("/system/bin/getprop", ["debug.crustrush"], got)
 	for a in "".join(got).strip_edges().split(",", false):
 		var k := a.get_slice("=", 0)
-		if a.contains("=") and k in ["CR_SCREEN_PX", "CR_STEADY", "CR_RES", "CR_QUALITY"]:
+		if a.contains("=") and k in ["CR_SCREEN_PX", "CR_STEADY", "CR_RES", "CR_QUALITY", "CR_COST_MAPS", "CR_NO"]:
 			OS.set_environment(k, a.get_slice("=", 1))
 			say("test setting " + a)
 
