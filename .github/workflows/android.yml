@@ -1,0 +1,16 @@
+# Only here so GitHub lets the Android build be started by hand: the real one is on the "godot" branch.
+#   gh workflow run android.yml --ref godot      (or: Actions > Android build > Run workflow > Branch: godot)
+name: Android build
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  wrong-branch:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::Pick the godot branch: the Android app is built from there."
+          exit 1
