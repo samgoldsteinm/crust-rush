@@ -80,6 +80,22 @@ var _ibtn_tex: ImageTexture
 var _abtn_tex: ImageTexture
 
 
+## the race's buttons (steering arrows, pause, items, special, pedals), drawn by the functions below on a sheet of their own: a
+## phone draws this sheet on one frame and the rest of the display on the next, so each frame has half the work (together they
+## took about 4 ms of a frame on the owner's tablet, 2026-12-26)
+var _ci: CanvasItem = self   # the sheet being drawn on
+var _btns: Buttons
+var _turn := 0
+
+
+class Buttons extends Control:
+	var hud
+	func _draw() -> void:
+		hud._ci = self
+		hud._draw_buttons()
+		hud._ci = hud
+
+
 class GradText extends Control:
 	var text := ""
 	var font: Font
@@ -98,6 +114,11 @@ func _ready() -> void:
 	f_disp = load("res://assets/fonts/Bungee-Regular.ttf")
 	f_bold = load("res://assets/fonts/ChakraPetch-Bold.ttf")
 	f_semi = load("res://assets/fonts/ChakraPetch-SemiBold.ttf")
+	_btns = Buttons.new()
+	_btns.hud = self
+	_btns.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_btns.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_btns)
 	pos_txt = _grad_text([Color("#fff6cf"), Color("#f7c948"), Color("#ff8a1f"), Color("#e0452c")], Vector3(0.42, 0.78, 1.0))
 	banner_txt = _grad_text([Color("#fff8d8"), Color("#f7c948"), Color("#ff8a1f"), Color("#e0452c")], Vector3(0.45, 0.80, 1.0))
 	_ibtn_tex = _glass_tex(false)
@@ -211,7 +232,7 @@ func _draw_sauce() -> void:
 		for ring in 5:
 			var f := 1.0 - float(ring) / 5.0
 			var col := Color(0.94, 0.31, 0.2).lerp(Color(0.47, 0.04, 0.02), f)
-			RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _splat_idx, Transform2D(0.0, Vector2(r, r) * f, 0.0, c) * shape, PackedColorArray([Color(col.r, col.g, col.b, 0.92 * sauce_a)]))
+			RenderingServer.canvas_item_add_triangle_array(_ci.get_canvas_item(), _splat_idx, Transform2D(0.0, Vector2(r, r) * f, 0.0, c) * shape, PackedColorArray([Color(col.r, col.g, col.b, 0.92 * sauce_a)]))
 
 
 func hit_flash() -> void:
@@ -276,7 +297,12 @@ func tick(dt: float) -> void:
 	W = vs.x / s
 	H = vs.y / s
 	_place_texts()
-	queue_redraw()
+	_turn += 1
+	var by_turns := OS.has_feature("mobile") or OS.get_environment("CR_HUD_TURNS") == "1"
+	if not by_turns or _turn % 2 == 0:
+		queue_redraw()
+	if not by_turns or _turn % 2 == 1:
+		_btns.queue_redraw()
 	pos_txt.queue_redraw()
 	banner_txt.queue_redraw()
 
@@ -390,7 +416,7 @@ func _rbox(x: float, y: float, w: float, h: float, bg: Color, border: Color, bw:
 			sb.shadow_size = int(shadow * s)
 			sb.shadow_offset = Vector2(0, shadow * 0.4 * s)
 		_keep(_boxes, key, sb)
-	draw_style_box(sb, Rect2(_p(Vector2(x, y)), Vector2(w, h) * s))
+	_ci.draw_style_box(sb, Rect2(_p(Vector2(x, y)), Vector2(w, h) * s))
 
 
 ## a CSS linear-gradient(180deg, ...) box with rounded corners
@@ -441,7 +467,7 @@ func _vgrad(x: float, y: float, w: float, h: float, rt: float, rb: float, stops:
 				idx.append_array([n - 4, n - 3, n - 2, n - 3, n - 1, n - 2])
 		g = [idx, pts, cols]
 		_keep(_grads, key, g)
-	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), g[0], Transform2D(0.0, _p(Vector2(x, y))) * (g[1] as PackedVector2Array), g[2])
+	RenderingServer.canvas_item_add_triangle_array(_ci.get_canvas_item(), g[0], Transform2D(0.0, _p(Vector2(x, y))) * (g[1] as PackedVector2Array), g[2])
 
 
 ## just the border (and outer shadow) of a rounded box
@@ -459,7 +485,7 @@ func _rborder(x: float, y: float, w: float, h: float, border: Color, bw: float, 
 		sb.corner_radius_bottom_right = int(rb * s)
 		sb.anti_aliasing = true
 		_keep(_boxes, key, sb)
-	draw_style_box(sb, Rect2(_p(Vector2(x, y)), Vector2(w, h) * s))
+	_ci.draw_style_box(sb, Rect2(_p(Vector2(x, y)), Vector2(w, h) * s))
 
 
 ## a cubic Bezier as points (for the SVG icons)
@@ -487,17 +513,17 @@ func _text(font: Font, txt: String, x: float, y: float, size: float, col: Color,
 			cx = base.x + width * s - w_total
 		for ch in txt:
 			if shadow.a > 0.0:
-				draw_string(font, Vector2(cx, base.y) + sh_off * s, ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, shadow)
-			draw_string(font, Vector2(cx, base.y), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+				_ci.draw_string(font, Vector2(cx, base.y) + sh_off * s, ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, shadow)
+			_ci.draw_string(font, Vector2(cx, base.y), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 			cx += font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + letter * s
 		return
 	if shadow.a > 0.0:
-		draw_string(font, base + sh_off * s, txt, align, width * s if width > 0.0 else -1.0, fs, shadow)
-	draw_string(font, base, txt, align, width * s if width > 0.0 else -1.0, fs, col)
+		_ci.draw_string(font, base + sh_off * s, txt, align, width * s if width > 0.0 else -1.0, fs, shadow)
+	_ci.draw_string(font, base, txt, align, width * s if width > 0.0 else -1.0, fs, col)
 
 
 func _ring(c: Vector2, r: float, w: float, col: Color) -> void:
-	draw_arc(_p(c), r * s, 0.0, TAU, 64, col, w * s, true)
+	_ci.draw_arc(_p(c), r * s, 0.0, TAU, 64, col, w * s, true)
 
 
 func _chevron(cx: float, cy: float, size: float, right: bool, alpha: float) -> void:
@@ -511,8 +537,33 @@ func _chevron(cx: float, cy: float, size: float, right: bool, alpha: float) -> v
 	var out := PackedVector2Array()
 	for p in pts:
 		out.append(_p(Vector2(cx - size / 2.0 + p.x * k, cy - size / 2.0 + p.y * k)))
-	draw_polyline(out + PackedVector2Array(), Color(0, 0, 0, 0.35 * alpha / 0.22 * 0.22), 3.2 * k * s + 2.0, true)
-	draw_polyline(out, Color(CREAM.r, CREAM.g, CREAM.b, alpha), 3.2 * k * s, true)
+	_ci.draw_polyline(out + PackedVector2Array(), Color(0, 0, 0, 0.35 * alpha / 0.22 * 0.22), 3.2 * k * s + 2.0, true)
+	_ci.draw_polyline(out, Color(CREAM.r, CREAM.g, CREAM.b, alpha), 3.2 * k * s, true)
+
+
+func _draw_buttons() -> void:
+	if race == null or me == null or T == null:
+		return
+	var vmin := _vmin()
+	var btn := _btn()
+	var top := _hud_top()
+	# touch steering arrows
+	if show_touch:
+		var az := clampf(7.0 * vmin, 30.0, 48.0)
+		# clear of the phone's camera cut-out and rounded corners (web .tz svg: left max(18px, safe-area-inset-left))
+		var ins := Menu.safe_insets(get_viewport_rect().size) / s
+		_chevron(maxf(18.0, ins.x) + az / 2.0, H / 2.0, az, false, 0.85 if steer_dir < 0 else 0.22)
+		_chevron(W - maxf(18.0, ins.z) - az / 2.0, H / 2.0, az, true, 0.85 if steer_dir > 0 else 0.22)
+	if spectating:
+		return
+	_draw_pause()
+	_draw_items(btn, top)
+	if race.mode == "sb" and race.sb != null and sb_spd > 0.0:
+		_draw_sb_spd()
+	if race.mode != "bb":
+		_draw_special(btn, _special_top(top))   # (in Sandbox too since web v200: abilities work there; pc74: below its read-out)
+	if show_touch:
+		_draw_pedals(btn)
 
 
 func _draw() -> void:
@@ -527,7 +578,7 @@ func _draw() -> void:
 		var vs := get_viewport_rect().size
 		for i in 10:
 			var f := float(i) / 10.0
-			draw_rect(Rect2(Vector2(0, 0), vs).grow(-f * vs.y * 0.25), Color(0.88, 0.16, 0.08, a * 0.12 * (1.0 - f)), false, vs.y * 0.025)
+			_ci.draw_rect(Rect2(Vector2(0, 0), vs).grow(-f * vs.y * 0.25), Color(0.88, 0.16, 0.08, a * 0.12 * (1.0 - f)), false, vs.y * 0.025)
 	if sauce_a > 0.0:
 		_draw_sauce()
 	if bool(td.get("on", false)):
@@ -538,7 +589,7 @@ func _draw() -> void:
 		var ha := clampf(heat_t / 0.9, 0.0, 1.0)
 		for i in 18:
 			var f := float(i) / 18.0
-			draw_rect(Rect2(Vector2.ZERO, hv).grow(-f * hv.y * 0.42), Color(1.0, 0.43, 0.08, 0.55 * ha * (1.0 - f) * 0.16), false, hv.y * 0.025)
+			_ci.draw_rect(Rect2(Vector2.ZERO, hv).grow(-f * hv.y * 0.42), Color(1.0, 0.43, 0.08, 0.55 * ha * (1.0 - f) * 0.16), false, hv.y * 0.025)
 	if abfx_t > 0.0:
 		var u := 1.0 - clampf(abfx_t / 0.9, 0.0, 1.0)
 		var op := (1.0 - u) * (1.0 - u)
@@ -547,14 +598,7 @@ func _draw() -> void:
 		for i in 22:
 			var d := (float(i) + 0.5) * bw
 			var al := op / (1.0 + exp(1.702 * (d - 30.0) / 60.0))
-			draw_rect(Rect2(Vector2.ZERO, vs2).grow(-(d * s)), Color(abfx_col.r, abfx_col.g, abfx_col.b, al), false, bw * s)
-	# touch steering arrows
-	if show_touch:
-		var az := clampf(7.0 * vmin, 30.0, 48.0)
-		# clear of the phone's camera cut-out and rounded corners (web .tz svg: left max(18px, safe-area-inset-left))
-		var ins := Menu.safe_insets(get_viewport_rect().size) / s
-		_chevron(maxf(18.0, ins.x) + az / 2.0, H / 2.0, az, false, 0.85 if steer_dir < 0 else 0.22)
-		_chevron(W - maxf(18.0, ins.z) - az / 2.0, H / 2.0, az, true, 0.85 if steer_dir > 0 else 0.22)
+			_ci.draw_rect(Rect2(Vector2.ZERO, vs2).grow(-(d * s)), Color(abfx_col.r, abfx_col.g, abfx_col.b, al), false, bw * s)
 	if spectating:
 		if race.mode == "bb":
 			_draw_bb()   # (no progress bar in a battle; the read-out stays: the clock, who is left, "Out" and your place)
@@ -572,21 +616,13 @@ func _draw() -> void:
 			_draw_sb_friends()
 	else:
 		_draw_top_bar()
-	_draw_pause()
-	_draw_items(btn, top)
-	if sbx and sb_spd > 0.0:
-		_draw_sb_spd()
-	if not bb:
-		_draw_special(btn, _special_top(top))   # (in Sandbox too since web v200: abilities work there; pc74: below its read-out)
 	_draw_gauge(btn)
-	if show_touch:
-		_draw_pedals(btn)
 	# banner shadow (the gradient text itself is a child drawn on top)
 	if banner_text != "":
 		var bsize := banner_txt.size_px / s
 		var off := 2.0 if banner_kind == "sm" else 6.0
 		var col := Color(90.0 / 255.0, 20.0 / 255.0, 8.0 / 255.0, 0.9) if banner_kind == "sm" else Color(125.0 / 255.0, 29.0 / 255.0, 14.0 / 255.0, 0.95)
-		draw_string(f_disp, banner_txt.position + Vector2(0, bsize * s * 0.8 + off * s), banner_text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(bsize * s), col)
+		_ci.draw_string(f_disp, banner_txt.position + Vector2(0, bsize * s * 0.8 + off * s), banner_text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(bsize * s), col)
 	# wrong way
 	if wrong_t > 0.8:
 		var ws := clampf(5.0 * vmin, 20.0, 40.0)
@@ -652,9 +688,9 @@ func _draw_bb() -> void:
 	for i in np:
 		var c := _p(Vector2(cx + i * pip + 4.5, y + 6.0 + fs * 0.5))
 		if i < int(r["pips"]):
-			draw_circle(c, 4.2 * s, pc, true, -1.0, true)
+			_ci.draw_circle(c, 4.2 * s, pc, true, -1.0, true)
 		else:
-			draw_circle(c, 3.6 * s, pc, false, 1.2 * s, true)
+			_ci.draw_circle(c, 3.6 * s, pc, false, 1.2 * s, true)
 	cx += wp
 	var cols := [CREAM, CREAM, Color("#ffe066")]
 	for i in 3:
@@ -683,10 +719,10 @@ func _draw_sb() -> void:
 	_rbox(x, y, w, 76.0, Color(18.0 / 255, 9.0 / 255, 6.0 / 255, 0.62), Color(0, 0, 0, 0), 0.0, 12.0)
 	var sh := Color(0, 0, 0, 0.9)
 	_text(f_bold, name_s, x + 12.0, y + 8.0, 11.0, Color(CREAM.r, CREAM.g, CREAM.b, 0.85), HORIZONTAL_ALIGNMENT_LEFT, -1.0, sh, Vector2(0, 1), 0.6)
-	draw_circle(_p(Vector2(x + 12.0 + 7.5, y + 38.0)), 7.5 * s, Color("#ffc93a"), true, -1.0, true)
+	_ci.draw_circle(_p(Vector2(x + 12.0 + 7.5, y + 38.0)), 7.5 * s, Color("#ffc93a"), true, -1.0, true)
 	_ring(Vector2(x + 12.0 + 7.5, y + 38.0), 6.5, 2.0, Color(0, 0, 0, 0.25))
 	_text(f_bold, coins, x + 12.0 + 21.0, y + 26.0, 20.0, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1.0, sh, Vector2(0, 1))
-	draw_circle(_p(Vector2(x + 12.0 + 6.5, y + 60.0)), 6.5 * s, Color("#d8402a"), true, -1.0, true)
+	_ci.draw_circle(_p(Vector2(x + 12.0 + 6.5, y + 60.0)), 6.5 * s, Color("#d8402a"), true, -1.0, true)
 	_ring(Vector2(x + 12.0 + 6.5, y + 60.0), 5.5, 2.0, Color(0, 0, 0, 0.25))
 	_text(f_bold, rare, x + 12.0 + 19.0, y + 52.0, 13.0, CREAM, HORIZONTAL_ALIGNMENT_LEFT, -1.0, sh, Vector2(0, 1))
 	# Park: a blue P and the word; lit blue while parked
@@ -715,7 +751,7 @@ func _draw_sb() -> void:
 		# a small chequered square, as on the flag
 		for i in 2:
 			for j in 2:
-				draw_rect(Rect2(_p(Vector2(rx + 12.0 + i * 11.0, ry + 13.0 + j * 11.0)), Vector2(11.0, 11.0) * s), Color("#141210") if (i + j) % 2 == 0 else Color("#fbf6ea"))
+				_ci.draw_rect(Rect2(_p(Vector2(rx + 12.0 + i * 11.0, ry + 13.0 + j * 11.0)), Vector2(11.0, 11.0) * s), Color("#141210") if (i + j) % 2 == 0 else Color("#fbf6ea"))
 		_text(f_bold, sb_race, rx + 44.0, ry + 9.0, 15.0, Color("#1b0f0b"))
 		var sub := sb_cls + " · single race · " + ("tap" if show_touch else ("D-pad up" if pad_mode else "Enter"))
 		_text(f_semi, sub, rx + 44.0, ry + 28.0, 11.0, Color(27.0 / 255, 15.0 / 255, 11.0 / 255, 0.75))
@@ -841,17 +877,17 @@ func _draw_hit_toast(btn: float) -> void:
 	var cx := x0 + 20.0
 	var cy := y0 + h / 2.0
 	if ht_icon != null:
-		draw_texture_rect(ht_icon, Rect2(_p(Vector2(cx, cy - isz / 2.0)), Vector2(isz, isz) * s), false, Color(1, 1, 1, a))
+		_ci.draw_texture_rect(ht_icon, Rect2(_p(Vector2(cx, cy - isz / 2.0)), Vector2(isz, isz) * s), false, Color(1, 1, 1, a))
 	else:
-		draw_circle(_p(Vector2(cx + isz / 2.0, cy)), isz * 0.35 * s, Color(ht_col.r, ht_col.g, ht_col.b, a), true, -1.0, true)
+		_ci.draw_circle(_p(Vector2(cx + isz / 2.0, cy)), isz * 0.35 * s, Color(ht_col.r, ht_col.g, ht_col.b, a), true, -1.0, true)
 	cx += isz + gap
 	_text(f_bold, "▶", cx, cy - 13.0, aw, Color(CHEESE.r, CHEESE.g, CHEESE.b, a))
 	cx += aw + gap
 	for wv in ht_who:
 		var c := _p(Vector2(cx + psz / 2.0, cy))
 		var rc: Color = wv[1]
-		draw_circle(c, (psz / 2.0 + 2.0) * s, Color(rc.r, rc.g, rc.b, a), true, -1.0, true)
-		draw_circle(c, psz / 2.0 * s, Color(42.0 / 255, 24.0 / 255, 16.0 / 255, a), true, -1.0, true)
+		_ci.draw_circle(c, (psz / 2.0 + 2.0) * s, Color(rc.r, rc.g, rc.b, a), true, -1.0, true)
+		_ci.draw_circle(c, psz / 2.0 * s, Color(42.0 / 255, 24.0 / 255, 16.0 / 255, a), true, -1.0, true)
 		var pt: Texture2D = wv[0]
 		if pt != null:
 			# background-size 230%, position 50% 26%: the face, cropped into the circle
@@ -867,7 +903,7 @@ func _draw_hit_toast(btn: float) -> void:
 				pts.append(c + d * psz / 2.0 * s)
 				var u := Vector2(0.5, 0.5) + d * 0.5
 				uvs.append(Vector2((src.position.x + u.x * src.size.x) / tw, (src.position.y + u.y * src.size.y) / th))
-			draw_colored_polygon(pts, Color(1, 1, 1, a), uvs, pt)
+			_ci.draw_colored_polygon(pts, Color(1, 1, 1, a), uvs, pt)
 		cx += psz + 4.0
 
 
@@ -883,19 +919,19 @@ func _draw_incoming(vmin: float) -> void:
 	var c := Vector2(W / 2.0, H - H * 0.26 - sz / 2.0)
 	var r := sz / 2.0 * sc
 	var pc := _p(c)
-	draw_circle(pc, (r + 7.0) * s, Color(20.0 / 255, 10.0 / 255, 6.0 / 255, 0.55), true, -1.0, true)
-	draw_circle(pc, (r + 4.0) * s, inc_col, true, -1.0, true)
+	_ci.draw_circle(pc, (r + 7.0) * s, Color(20.0 / 255, 10.0 / 255, 6.0 / 255, 0.55), true, -1.0, true)
+	_ci.draw_circle(pc, (r + 4.0) * s, inc_col, true, -1.0, true)
 	for i in 6:
 		var f := float(i) / 6.0
-		draw_circle(pc, r * (1.0 - f * 0.28) * s, Color(1, 0.957 + 0.043 * f, 0.863 + 0.137 * f, 0.85 + 0.1 * f), true, -1.0, true)
+		_ci.draw_circle(pc, r * (1.0 - f * 0.28) * s, Color(1, 0.957 + 0.043 * f, 0.863 + 0.137 * f, 0.85 + 0.1 * f), true, -1.0, true)
 	var isz := r * 2.0 * 0.72
-	draw_texture_rect(inc_icon, Rect2(_p(c - Vector2(isz, isz) / 2.0), Vector2(isz, isz) * s), false)
+	_ci.draw_texture_rect(inc_icon, Rect2(_p(c - Vector2(isz, isz) / 2.0), Vector2(isz, isz) * s), false)
 	# the arrow on the rim, pointing out toward the threat
 	var dir := Vector2(cos(inc_ang), sin(inc_ang))
 	var tip := c + dir * (r + 22.0)
 	var base := c + dir * (r + 8.0)
 	var side := Vector2(-dir.y, dir.x) * 10.0
-	draw_colored_polygon(PackedVector2Array([_p(tip), _p(base + side), _p(base - side)]), inc_col)
+	_ci.draw_colored_polygon(PackedVector2Array([_p(tip), _p(base + side), _p(base - side)]), inc_col)
 
 
 func _draw_top_bar(only_bar := false) -> void:
@@ -915,7 +951,7 @@ func _draw_top_bar(only_bar := false) -> void:
 
 
 func _draw_pos_num(tb: Dictionary, x0: float, py: float, ps: float) -> void:
-	draw_string(f_disp, _p(Vector2(x0, py + ps * 0.8 + 3.0)), String(tb["num"]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(ps * s), Color(125.0 / 255, 29.0 / 255, 14.0 / 255, 0.95))
+	_ci.draw_string(f_disp, _p(Vector2(x0, py + ps * 0.8 + 3.0)), String(tb["num"]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(ps * s), Color(125.0 / 255, 29.0 / 255, 14.0 / 255, 0.95))
 	var sx := x0 + float(tb["num_w"]) + 6.0
 	var ss: float = tb["suf_size"]
 	_text(f_disp, _ord_suffix(_pos_num()).to_upper(), sx, py + 3.0, ss, CHEESE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, SAUCE_DARK, Vector2(0, 2))
@@ -935,7 +971,7 @@ func _draw_progress(tb: Dictionary, mid: float) -> void:
 			var f0 := float(i) / steps
 			var c := Color(47.0 / 255, 127.0 / 255, 216.0 / 255, 0.9).lerp(Color(127.0 / 255, 208.0 / 255, 1.0, 0.9), f0)
 			var rx := lx0 + (lx1 - lx0) * f0
-			draw_rect(Rect2(_p(Vector2(rx, mid - 2.5)), Vector2((lx1 - lx0) / steps + 0.5, 5.0) * s), c)
+			_ci.draw_rect(Rect2(_p(Vector2(rx, mid - 2.5)), Vector2((lx1 - lx0) / steps + 0.5, 5.0) * s), c)
 		# lap marks
 		var lss := race.mode == "lss"
 		for lp in range(1, 0 if lss else T.LAPS):
@@ -947,7 +983,7 @@ func _draw_progress(tb: Dictionary, mid: float) -> void:
 			_rbox(fx2 - 2.0, mid - 9.0, 18.0, 18.0, Color(0, 0, 0, 0.4), Color(0, 0, 0, 0), 0.0, 4.0)
 			for qy in 2:
 				for qx in 2:
-					draw_rect(Rect2(_p(Vector2(fx2 + qx * 7.0, mid - 7.0 + qy * 7.0)), Vector2(7, 7) * s), Color("#111111") if (qx + qy) % 2 == 0 else Color.WHITE)
+					_ci.draw_rect(Rect2(_p(Vector2(fx2 + qx * 7.0, mid - 7.0 + qy * 7.0)), Vector2(7, 7) * s), Color("#111111") if (qx + qy) % 2 == 0 else Color.WHITE)
 		var total := float(T.LAPS * T.N)
 		var mine_x := 0.0
 		var hk: Kart = spec_k if spectating and spec_k != null else me
@@ -1013,13 +1049,13 @@ func _racer_col(k: Kart) -> Color:
 func _draw_glow(c: Vector2, r: float, col: Color, a: float) -> void:
 	for i in 6:
 		var f := float(i) / 6.0
-		draw_circle(_p(c), (r + f * 8.0) * s, Color(col.r, col.g, col.b, a * 0.12 * (1.0 - f)), true, -1.0, true)
+		_ci.draw_circle(_p(c), (r + f * 8.0) * s, Color(col.r, col.g, col.b, a * 0.12 * (1.0 - f)), true, -1.0, true)
 
 
 func _marker(k: Kart, x: float, y: float, r: float, ring: float, ring_col: Color) -> void:
 	_soft_shadow(Vector2(x, y), r + ring, 1.5, 3.0, 0.35)
-	draw_circle(_p(Vector2(x, y)), (r + ring) * s, ring_col, true, -1.0, true)
-	draw_circle(_p(Vector2(x, y)), r * s, Color("#2a1810"), true, -1.0, true)
+	_ci.draw_circle(_p(Vector2(x, y)), (r + ring) * s, ring_col, true, -1.0, true)
+	_ci.draw_circle(_p(Vector2(x, y)), r * s, Color("#2a1810"), true, -1.0, true)
 	var tex: Texture2D = portraits.get(k.ri)
 	if tex != null:
 		# background-size 230%, centred at 50% 26%: the face fills the disc
@@ -1066,7 +1102,7 @@ func _soft_shadow(c: Vector2, r: float, off: float, blur: float, a: float) -> vo
 		tex.width = 192
 		tex.height = 192
 		_keep(_shades, key, tex)
-	draw_texture_rect(tex, Rect2(_p(c + Vector2(-most, off - most)), Vector2(most, most) * 2.0 * s), false)
+	_ci.draw_texture_rect(tex, Rect2(_p(c + Vector2(-most, off - most)), Vector2(most, most) * 2.0 * s), false)
 
 
 ## a portrait cut to a circle (the web's border-radius: 50% with a background image)
@@ -1080,7 +1116,7 @@ func _disc_tex(tex: Texture2D, c: Vector2, r: float, src: Rect2) -> void:
 				_disc_idx.append_array([0, i - 1, i])
 	var tz := Vector2(tex.get_width(), tex.get_height())
 	var uv := Transform2D(0.0, src.size * 0.5 / tz, 0.0, (src.position + src.size * 0.5) / tz) * _disc_pts
-	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _disc_idx, Transform2D(0.0, Vector2(r, r) * s, 0.0, _p(c)) * _disc_pts, _DISC_COL, uv, PackedInt32Array(), PackedFloat32Array(), tex.get_rid())
+	RenderingServer.canvas_item_add_triangle_array(_ci.get_canvas_item(), _disc_idx, Transform2D(0.0, Vector2(r, r) * s, 0.0, _p(c)) * _disc_pts, _DISC_COL, uv, PackedInt32Array(), PackedFloat32Array(), tex.get_rid())
 
 
 ## shapes and soft shadows that look the same every frame are made once and kept (2026-12-26: making them anew took 2 of the 5 ms
@@ -1104,7 +1140,7 @@ func _keep(d: Dictionary, key: int, v: Variant) -> void:
 func _draw_pause() -> void:
 	var c := Vector2(W - 16.0 - 22.0, 12.0 + 22.0)
 	_soft_shadow(c, 22.0, 3.0, 8.0, 0.18)
-	draw_circle(_p(c), 22.0 * s, Color(29.0 / 255, 15.0 / 255, 9.0 / 255, 0.75), true, -1.0, true)
+	_ci.draw_circle(_p(c), 22.0 * s, Color(29.0 / 255, 15.0 / 255, 9.0 / 255, 0.75), true, -1.0, true)
 	_ring(c, 21.5, 1.0, Color(1, 0.957, 0.863, 0.2))
 	var k := 16.0 / 10.0
 	for bx in [1.5, 6.0]:
@@ -1153,15 +1189,15 @@ func _draw_items(btn: float, top: float) -> void:
 		elif st["held"]:
 			ring = Color(1, 0.957, 0.863, 0.35)
 		_soft_shadow(c, size / 2.0 + 3.0, 8.0, 18.0, 0.22 * a)
-		draw_circle(_p(c), (size / 2.0 + 5.0) * s, Color(20.0 / 255, 10.0 / 255, 6.0 / 255, 0.55 * a), true, -1.0, true)
-		draw_circle(_p(c), (size / 2.0 + 3.0) * s, Color(ring.r, ring.g, ring.b, ring.a * a), true, -1.0, true)
-		draw_texture_rect(_ibtn_tex, Rect2(_p(c - Vector2(size, size) / 2.0), Vector2(size, size) * s), false, Color(1, 1, 1, a))
+		_ci.draw_circle(_p(c), (size / 2.0 + 5.0) * s, Color(20.0 / 255, 10.0 / 255, 6.0 / 255, 0.55 * a), true, -1.0, true)
+		_ci.draw_circle(_p(c), (size / 2.0 + 3.0) * s, Color(ring.r, ring.g, ring.b, ring.a * a), true, -1.0, true)
+		_ci.draw_texture_rect(_ibtn_tex, Rect2(_p(c - Vector2(size, size) / 2.0), Vector2(size, size) * s), false, Color(1, 1, 1, a))
 		var it: String = st["it"]
 		if it != "" and icons.has(it):
 			var isz := size * 0.62 * 1.18
 			var ia := 0.38 if st["held"] else 1.0
-			draw_texture_rect(icons[it], Rect2(_p(c - Vector2(isz, isz) / 2.0 + Vector2(0, 2)), Vector2(isz, isz) * s), false, Color(0, 0, 0, 0.35 * ia * a))
-			draw_texture_rect(icons[it], Rect2(_p(c - Vector2(isz, isz) / 2.0), Vector2(isz, isz) * s), false, Color(1, 1, 1, ia * a))
+			_ci.draw_texture_rect(icons[it], Rect2(_p(c - Vector2(isz, isz) / 2.0 + Vector2(0, 2)), Vector2(isz, isz) * s), false, Color(0, 0, 0, 0.35 * ia * a))
+			_ci.draw_texture_rect(icons[it], Rect2(_p(c - Vector2(isz, isz) / 2.0), Vector2(isz, isz) * s), false, Color(1, 1, 1, ia * a))
 			if st["held"]:
 				_text(f_bold, "HELD", c.x - 30.0, y + size + 5.0, 10.0, Color(1, 0.957, 0.863, 0.75), HORIZONTAL_ALIGNMENT_CENTER, 60.0, Color(0, 0, 0, 0.8), Vector2(0, 1), 1.2)
 		# (empty: just the round slot; the web's faint dashed square inside is left out)
@@ -1178,7 +1214,7 @@ func _dashed_box(p: Vector2, w: float, r: float, col: Color) -> void:
 		var d := u * per
 		pts.append(_rr_point(p, w, r, d))
 	for i in range(0, n, 2):
-		draw_line(_p(pts[i]), _p(pts[i + 1]), col, 2.0 * s, true)
+		_ci.draw_line(_p(pts[i]), _p(pts[i + 1]), col, 2.0 * s, true)
 
 
 static func _rr_point(p: Vector2, w: float, r: float, d: float) -> Vector2:
@@ -1217,13 +1253,13 @@ static func _rr_point(p: Vector2, w: float, r: float, d: float) -> Vector2:
 ## shadow, the letter in Bungee centred on it (dark on the yellow Y)
 func _badge(c: Vector2, txt: String, col: Color) -> void:
 	_soft_shadow(c, 10.0, 2.0, 6.0, 0.5)
-	draw_circle(_p(c), 10.0 * s, Color(1, 1, 1, 0.85), true, -1.0, true)
-	draw_circle(_p(c), 8.5 * s, col, true, -1.0, true)
+	_ci.draw_circle(_p(c), 10.0 * s, Color(1, 1, 1, 0.85), true, -1.0, true)
+	_ci.draw_circle(_p(c), 8.5 * s, col, true, -1.0, true)
 	var fs := int(round(10.0 * s))
 	var ink := Color("#1a0c06") if txt == "Y" else Color.WHITE
 	var tw := f_disp.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	# the baseline half a capital below the centre (Bungee's capitals are about .72 of the size)
-	draw_string(f_disp, _p(c) + Vector2(-tw * 0.5, float(fs) * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
+	_ci.draw_string(f_disp, _p(c) + Vector2(-tw * 0.5, float(fs) * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
 
 
 func _draw_special(btn: float, top: float) -> void:
@@ -1244,15 +1280,15 @@ func _draw_special(btn: float, top: float) -> void:
 	var rw := R * 0.123
 	_ring(c, R - rw / 2.0, rw, Color(1, 1, 1, 0.14))
 	if chg > 0.002:
-		draw_arc(_p(c), (R - rw / 2.0) * s, -PI / 2.0, -PI / 2.0 + TAU * chg, maxi(8, int(64 * chg)), ac, rw * s, true)
-	draw_circle(_p(c), (size / 2.0 + 3.0) * s, ac if ready else Color(1, 0.957, 0.863, 0.35), true, -1.0, true)
-	draw_circle(_p(c), size / 2.0 * s, Color("#2a1810"), true, -1.0, true)
+		_ci.draw_arc(_p(c), (R - rw / 2.0) * s, -PI / 2.0, -PI / 2.0 + TAU * chg, maxi(8, int(64 * chg)), ac, rw * s, true)
+	_ci.draw_circle(_p(c), (size / 2.0 + 3.0) * s, ac if ready else Color(1, 0.957, 0.863, 0.35), true, -1.0, true)
+	_ci.draw_circle(_p(c), size / 2.0 * s, Color("#2a1810"), true, -1.0, true)
 	var tex: Texture2D = portraits.get(me.ri)
 	if tex != null:
 		var src := _bg_src(tex, 2.1, 0.28)
 		_disc_tex(tex, c, size / 2.0, src)
 	if not ready:
-		draw_circle(_p(c), size / 2.0 * s, Color(10.0 / 255, 5.0 / 255, 3.0 / 255, 0.55), true, -1.0, true)
+		_ci.draw_circle(_p(c), size / 2.0 * s, Color(10.0 / 255, 5.0 / 255, 3.0 / 255, 0.55), true, -1.0, true)
 	var lw := f_disp.get_string_size("SPECIAL", HORIZONTAL_ALIGNMENT_LEFT, -1, int(11 * s)).x / s + 12.0
 	_rbox(c.x - lw / 2.0, y + size - 7.0, lw, 15.0, ac if ready else Color(14.0 / 255, 7.0 / 255, 4.0 / 255, 0.85), Color(0, 0, 0, 0), 0.0, 8.0)
 	_text(f_disp, "SPECIAL", c.x - lw / 2.0, y + size - 5.5, 11.0, Color("#1a0c06") if ready else CREAM, HORIZONTAL_ALIGNMENT_CENTER, lw, Color(0, 0, 0, 0), Vector2.ZERO, 0.66)
@@ -1275,9 +1311,9 @@ func _draw_special(btn: float, top: float) -> void:
 		var u := float(i) / 12.0
 		var q := Vector2(8, 20) * (1.0 - u) * (1.0 - u) + Vector2(24, 6) * 2.0 * u * (1.0 - u) + Vector2(40, 20) * u * u
 		arc.append(_p(Vector2(mx, my) + q * k))
-	draw_polyline(arc, Color(1, 1, 1, 0.7), 2.0 * k * s, true)
-	draw_line(_p(Vector2(mx, my) + Vector2(14, 8) * k), _p(Vector2(mx, my) + Vector2(8, 18) * k), Color(1, 1, 1, 0.55), 2.0 * k * s, true)
-	draw_line(_p(Vector2(mx, my) + Vector2(20, 8) * k), _p(Vector2(mx, my) + Vector2(11, 23) * k), Color(1, 1, 1, 0.55), 2.0 * k * s, true)
+	_ci.draw_polyline(arc, Color(1, 1, 1, 0.7), 2.0 * k * s, true)
+	_ci.draw_line(_p(Vector2(mx, my) + Vector2(14, 8) * k), _p(Vector2(mx, my) + Vector2(8, 18) * k), Color(1, 1, 1, 0.55), 2.0 * k * s, true)
+	_ci.draw_line(_p(Vector2(mx, my) + Vector2(20, 8) * k), _p(Vector2(mx, my) + Vector2(11, 23) * k), Color(1, 1, 1, 0.55), 2.0 * k * s, true)
 	_rbox(mx + 20.0 * k, my + 25.0 * k, 8.0 * k, 4.0 * k, CREAM, Color(0, 0, 0, 0), 0.0, 1.5 * k)
 	_text(f_disp, "REAR", x, my + mh + 1.0, 9.0, Color(1, 0.957, 0.863, 0.8), HORIZONTAL_ALIGNMENT_CENTER, size, Color(0, 0, 0, 0), Vector2.ZERO, 1.26)
 	if pad_mode:
@@ -1294,7 +1330,7 @@ func _draw_gauge(btn: float) -> void:
 	var a0 := deg_to_rad(150.0)
 	var sweep := deg_to_rad(240.0)
 	# track and value
-	draw_arc(_p(c), 46.0 * k * s, a0, a0 + sweep, 48, Color(20.0 / 255, 10.0 / 255, 6.0 / 255, 0.6), 9.0 * k * s, true)
+	_ci.draw_arc(_p(c), 46.0 * k * s, a0, a0 + sweep, 48, Color(20.0 / 255, 10.0 / 255, 6.0 / 255, 0.6), 9.0 * k * s, true)
 	var ga := clampf(maxf(0.0, me.speed) / (me.base_max * 1.58), 0.0, 1.0)
 	if ga > 0.005:
 		var n := 32
@@ -1305,16 +1341,16 @@ func _draw_gauge(btn: float) -> void:
 			var f := float(i) / n * ga
 			pts.append(_p(c) + Vector2.from_angle(a0 + sweep * f) * 46.0 * k * s)
 			cols.append(Color("#9ae8ff") if boost else _gauge_col(f))
-		draw_polyline_colors(pts, cols, 7.0 * k * s, true)
-		draw_circle(_p(c + Vector2(cos(a0), sin(a0)) * 46.0 * k), 3.5 * k * s, _gauge_col(0.0) if not boost else Color("#9ae8ff"), true, -1.0, true)
+		_ci.draw_polyline_colors(pts, cols, 7.0 * k * s, true)
+		_ci.draw_circle(_p(c + Vector2(cos(a0), sin(a0)) * 46.0 * k), 3.5 * k * s, _gauge_col(0.0) if not boost else Color("#9ae8ff"), true, -1.0, true)
 		var ae := a0 + sweep * ga
-		draw_circle(_p(c + Vector2(cos(ae), sin(ae)) * 46.0 * k), 3.5 * k * s, _gauge_col(ga) if not boost else Color("#9ae8ff"), true, -1.0, true)
+		_ci.draw_circle(_p(c + Vector2(cos(ae), sin(ae)) * 46.0 * k), 3.5 * k * s, _gauge_col(ga) if not boost else Color("#9ae8ff"), true, -1.0, true)
 	# inner ring: drift charge
-	draw_arc(_p(c), 36.0 * k * s, a0, a0 + sweep, 40, Color(1, 0.957, 0.863, 0.1), 3.0 * k * s, true)
+	_ci.draw_arc(_p(c), 36.0 * k * s, a0, a0 + sweep, 40, Color(1, 0.957, 0.863, 0.1), 3.0 * k * s, true)
 	if me.drift != 0:
 		var ch := minf(1.0, me.charge / 2.6)
 		if ch > 0.005:
-			draw_arc(_p(c), 36.0 * k * s, a0, a0 + sweep * ch, 32, SPARK_TIER[clampi(me.tier, 0, 3)], 3.0 * k * s, true)
+			_ci.draw_arc(_p(c), 36.0 * k * s, a0, a0 + sweep * ch, 32, SPARK_TIER[clampi(me.tier, 0, 3)], 3.0 * k * s, true)
 	# number
 	var ns := clampf(5.0 * _vmin(), 20.0, 32.0)
 	var num := str(int(round(maxf(0.0, me.speed) * 0.66 * (1.609 if kmh else 1.0))))
@@ -1390,10 +1426,10 @@ func _drift_icon(x: float, y: float, size: float, mirror: bool, col: Color) -> v
 	for pts: PackedVector2Array in _drift_pts:
 		var out := at * pts
 		var sh := Transform2D(0.0, Vector2(0, 2.0 * s)) * out
-		draw_polyline(sh, Color(0, 0, 0, 0.35), 2.6 * k * s, true)
-		draw_polyline(out, col, 2.6 * k * s, true)
+		_ci.draw_polyline(sh, Color(0, 0, 0, 0.35), 2.6 * k * s, true)
+		_ci.draw_polyline(out, col, 2.6 * k * s, true)
 		for e in [0, out.size() - 1]:
-			draw_circle(out[e], 1.3 * k * s, col, true, -1.0, true)
+			_ci.draw_circle(out[e], 1.3 * k * s, col, true, -1.0, true)
 
 
 func _draw_glow_rect(x: float, y: float, w: float, h: float, col: Color, a: float) -> void:
