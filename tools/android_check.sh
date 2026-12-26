@@ -58,9 +58,17 @@ go                                   # Start Grand Prix
 for i in $(seq 40); do adb logcat -d -s godot | grep -q "track margherita" && break; sleep 5; done
 sleep 75; shot 06_race
 sleep 20; shot 07_race
+python3 - <<'P' || { echo "::error::the race's picture is black"; bad=1; }
+from PIL import Image
+a = Image.open('shots/07_race.png').convert('L').crop((300, 120, 900, 400))
+d = sum(1 for v in a.getdata() if v < 12) / (a.size[0] * a.size[1])
+print('dark share of the race picture: %.2f' % d)
+raise SystemExit(d > 0.6)
+P
 key 4 8; shot 08_back
 adb shell cmd thermalservice override-status 3; sleep 10; shot 09_hot
 logs; grep -vE "^$" shots/game.txt | cut -c1-240 | tail -60
 adb shell pidof $pkg > /dev/null || { echo "::error::the game is not running at the end"; exit 1; }
 [ "$same" -lt 4 ] || { echo "::error::the picture hardly ever changed"; exit 1; }
 if grep -E "SCRIPT ERROR|Parse Error|Could not read" shots/game.txt; then echo "::error::errors in the game's log"; exit 1; fi
+[ -z "${bad:-}" ]

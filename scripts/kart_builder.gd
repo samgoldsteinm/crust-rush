@@ -909,9 +909,44 @@ static func _marker(sm: BaseMaterial3D) -> String:
 	return nm
 
 
+## The livery shader holds all ninety-odd patterns, and the owner's Android tablet (Adreno 825) drew it with black blocks all over the
+## paint (2026-12-26). There, each livery gets a shader with only its own pattern in it (and the race number only if it has one)
+static var _liv_slim := {}
+static func _livery_shader(pat: int, num: bool) -> Shader:
+	var full: Shader = load("res://shaders/livery.gdshader")
+	if not Droid.on() and OS.get_environment("CR_SLIM") != "1":
+		return full
+	var key := pat * 2 + int(num)
+	if not _liv_slim.has(key):
+		var code := slim_livery(full.code.replace("\r", ""), pat, num)
+		var sh := Shader.new()
+		sh.code = code
+		_liv_slim[key] = sh if code != "" else full
+	return _liv_slim[key]
+
+
+static func slim_livery(code: String, pat: int, num: bool) -> String:
+	var a := code.find("  if(lpat<34){switch(lpat){")
+	var z := code.find("  if(uLNum>-.5&&abs(lnn.z)>.6){")
+	var z2 := code.find("  if(abs(lnn.z)>.55){")
+	if a < 0 or z < a or z2 < z:
+		return ""
+	var body := ""
+	var c := code.find("  case %d:" % pat, a)
+	if c >= 0 and c < z:
+		var e := code.find("\n  case ", c + 4)
+		var d := code.find("\n  default:", c)
+		e = d if e < 0 or (d >= 0 and d < e) else e
+		body = code.substr(c, e - c).strip_edges()
+		body = body.substr(body.find(":") + 1)
+		var b := body.rfind("break;")
+		body = body.substr(0, b) + body.substr(b + 6)
+	return code.substr(0, a) + body + "\n" + code.substr(z if num else z2)
+
+
 static func _livery_mat(lv: Dictionary, liv: Dictionary, ri: int) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load("res://shaders/livery.gdshader")
+	m.shader = _livery_shader(int(lv.get("pat", 1)), bool(lv.get("num", false)))
 	m.set_shader_parameter("uLA", Color(String(lv["A"])))
 	m.set_shader_parameter("uLB", Color(String(lv["B"])))
 	m.set_shader_parameter("uLC", Color(String(lv["C"])))
