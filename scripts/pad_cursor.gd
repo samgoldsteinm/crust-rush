@@ -152,6 +152,9 @@ func _touch_scroll(ev: InputEvent) -> bool:
 			return _t_stop
 		var vs := get_viewport().get_visible_rect().size
 		var dz := maxf(8.0, minf(vs.x, vs.y) * 0.022)
+		if OS.has_feature("mobile"):
+			var ss := DisplayServer.screen_get_size()
+			dz = slop(minf(vs.x, vs.y), float(mini(ss.x, ss.y)), DisplayServer.screen_get_scale())
 		if absf(d.x) > dz and absf(d.x) > absf(d.y):
 			_t_no = true
 			return _t_stop
@@ -168,6 +171,14 @@ func _touch_scroll(ev: InputEvent) -> bool:
 	if dt > 0.0005:
 		_t_vel = lerpf(_t_vel, -mm.relative.y / dt, 0.45)
 	return true
+
+
+## how far a finger moves before it scrolls, in the menus' own units: 10 points on the glass, as in the phone's other apps. (A share
+## of the screen's height was right on a phone and twice too far on a tablet: a short scroll picked the card under it)
+static func slop(view_short: float, screen_short: float, dpr: float) -> float:
+	if screen_short < 1.0 or dpr < 0.5:
+		return maxf(8.0, view_short * 0.022)
+	return clampf(10.0 * dpr * view_short / screen_short, 4.0, view_short * 0.03)
 
 
 ## the list under a point: the innermost one that can scroll, in the topmost window of the menus

@@ -8,6 +8,15 @@ var plan: Array = []   # [frame, kind, pos]
 var log_rows: Array = []
 var last_list: Object = null
 var _last := ""
+var seen := {}
+var fails := 0
+
+
+func _ok(what: String, good: bool) -> void:
+	print("SCROLL %s %s" % ["ok  " if good else "FAIL", what])
+	if not good:
+		fails += 1
+
 
 func _ready() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
@@ -84,9 +93,12 @@ func _process(_dt: float) -> void:
 		# a short scroll (14 px) on a card: no pick
 		var p4 := Vector2(r.position.x + r.size.x * 0.15, r.position.y + r.size.y * 0.6)
 		plan.append([280, "down", p4])
-		plan.append([282, "drag", p4 + Vector2(0, 7), Vector2(0, 7)])
-		plan.append([283, "drag", p4 + Vector2(0, 14), Vector2(0, 7)])
-		plan.append([285, "up", p4 + Vector2(0, 14)])
+		# (just over the distance that counts as a scroll here: 2.2 % of the short side on a computer)
+		var vs := get_viewport().get_visible_rect().size
+		var h := maxf(8.0, minf(vs.x, vs.y) * 0.022) * 0.6
+		plan.append([282, "drag", p4 + Vector2(0, h), Vector2(0, h)])
+		plan.append([283, "drag", p4 + Vector2(0, h * 2.0), Vector2(0, h)])
+		plan.append([285, "up", p4 + Vector2(0, h * 2.0)])
 	for s in plan:
 		if int(s[0]) == f:
 			match String(s[1]):
@@ -103,5 +115,20 @@ func _process(_dt: float) -> void:
 	if OS.get_environment("CR_SHOTS") != "" and f in [45, 171, 233, 234, 235, 236, 237]:
 		RenderingServer.frame_post_draw.connect(func():
 			get_viewport().get_texture().get_image().save_png(OS.get_environment("CR_SHOTS") + "/ts_%d.png" % f), CONNECT_ONE_SHOT)
+	if f in [31, 165, 228, 260, 325]:
+		seen[f] = m.build["b"]
+	if f == 325:
+		var room: float = sc.get_v_scroll_bar().max_value - sc.get_v_scroll_bar().page
+		_ok("the list is longer than its window (%d)" % int(room), room > 50.0)
+		_ok("three scrolls picked nothing", seen[31] == seen[165])
+		if room > 300.0:
+			_ok("a tap on the gliding list only stopped it", seen[165] == seen[228])
+		_ok("a plain tap picked", seen[165] != seen[260])   # (a list that has stopped gliding takes the tap before it too)
+		_ok("a short scroll picked nothing", seen[260] == seen[325])
+		# iPhone 17 Pro Max (440 points tall), the owner's tablet, a small Android phone: 10 points on each one's glass
+		for q in [[700.0, 1320.0, 3.0], [814.0, 2190.0, 2.69], [660.0, 1080.0, 2.75]]:
+			var pt: float = PadCursor.slop(q[0], q[1], q[2]) * float(q[1]) / float(q[0]) / float(q[2])
+			_ok("%d px screen: a scroll begins after %.1f points" % [int(q[1]), pt], absf(pt - 10.0) < 0.6)
+		print("SCROLL PASS" if fails == 0 else "SCROLL FAIL %d" % fails)
 	if f == 330:
 		get_tree().quit()
