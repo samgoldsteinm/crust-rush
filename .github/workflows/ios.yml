@@ -20,7 +20,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 90
     env:
-      GODOT_VERSION: "4.7.2"
+      GODOT_VERSION: "4.8"
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -35,7 +35,7 @@ jobs:
             echo "$v=$(printf '%s' "${!v}" | tr -d '[:space:]')" >> "$GITHUB_ENV"
           done
 
-      # Godot 4.7's iPhone engine links against the iOS 26 SDK, so use the newest Xcode on the machine.
+      # Godot 4.8's iPhone engine links against the iOS 26 SDK, so use the newest Xcode on the machine.
       - name: Use the newest Xcode
         run: |
           x=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
@@ -47,7 +47,7 @@ jobs:
         run: |
           set -euo pipefail
           base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
-          curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_macos.universal.zip"
+          curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_macos.arm64.zip"
           unzip -q godot.zip
           curl -fsSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
           unzip -q templates.tpz

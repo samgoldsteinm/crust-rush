@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      GODOT_VERSION: "4.7.2"
+      GODOT_VERSION: "4.8"
     steps:
       - uses: actions/checkout@v4
 
@@ -70,7 +70,7 @@ jobs:
       - name: Import the project
         run: |
           mkdir -p ~/.config/godot
-          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME_17_X64" > ~/.config/godot/editor_settings-4.7.tres
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME_17_X64" > ~/.config/godot/editor_settings-4.8.tres
           "$RUNNER_TEMP/godot/godot" --headless --path . --import 2>&1 | tee import.log | tail -30 || true
           if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Compile Error" import.log; then echo "::error::script errors"; exit 1; fi
 
@@ -89,8 +89,6 @@ jobs:
           n=$(find .godot -path '*shader_baker*' -type f | wc -l); echo "shaders made ready: $n files"
           [ "$n" -gt 0 ] || echo "::warning::no shaders made ready: the first races will stutter"
           sed -i 's/^architectures\/arm64-v8a=true/architectures\/arm64-v8a=false/; s/^architectures\/x86_64=false/architectures\/x86_64=true/' export_presets.cfg
-          # (the emulator's graphics refuse frames sent through Google's frame pacing; phones keep it)
-          sed -i 's/^window\/vsync\/vsync_mode=1/window\/vsync\/vsync_mode=1\nwindow\/frame_pacing\/android\/enable_frame_pacing=false/' project.godot
           export_to build/android/emu.apk
           ls -la build/android
 
@@ -166,16 +164,6 @@ jobs:
           printf 'hw.ramSize=8192\nhw.cpu.ncore=4\ndisk.dataPartition.size=8G\n' >> "$ANDROID_AVD_HOME/t.avd/config.ini"
           emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu lavapipe -memory 8192 -cores 4 > emu.log 2>&1 &
           timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
-          python3 - <<'PY'
-          import zipfile
-          z = zipfile.ZipFile("CrustRush-emulator.apk")
-          for n in z.namelist():
-              if n.startswith("assets/") and not n.startswith("assets/maps/") and z.getinfo(n).file_size < 200000:
-                  b = z.read(n)
-                  i = b.find(b"enable_frame_pacing")
-                  if i >= 0:
-                      print("frame pacing in", n, "=", b[i + 19:i + 31])
-          PY
           bash tools/android_check.sh CrustRush-emulator.apk
       - uses: actions/upload-artifact@v4
         if: always()

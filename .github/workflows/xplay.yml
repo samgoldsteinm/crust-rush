@@ -18,7 +18,7 @@ jobs:
       matrix:
         dir: [web-hosts, pc-hosts]
     env:
-      GODOT_VERSION: "4.7.2"
+      GODOT_VERSION: "4.8"
     steps:
       - uses: actions/checkout@v4
         with:

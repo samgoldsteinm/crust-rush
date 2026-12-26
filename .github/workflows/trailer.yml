@@ -25,7 +25,7 @@ jobs:
           - {n: 2, map: frosty, skip: 26, secs: 6}
           - {n: 3, map: lagoon, skip: 44, secs: 6}
     env:
-      GODOT_VERSION: "4.7.2"
+      GODOT_VERSION: "4.8"
     steps:
       - uses: actions/checkout@v4
 
