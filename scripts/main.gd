@@ -2609,7 +2609,45 @@ var _fps_hist_t := 0.0
 var _cool_t := 0.0
 
 
+## Android, Frame rate on Auto: a race that can't hold 60 frames a second draws its 3D view a step smaller, up to three steps, and the
+## next track starts at full size again. (The chips differ so much, and the tracks too: the owner's tablet draws a neon track in 9 ms
+## and a snowy one in 24.) The graphics tests measure without it
+var _dyn := 1.0
+var _dyn_map := ""
+var _dyn_n := 0
+var _dyn_low := 0
+var _dyn_t := 0.0
+
+
+func _auto_res(dt: float) -> void:
+	if _dyn_map != map_id:
+		_dyn_map = map_id
+		_dyn_low = 0
+		if _dyn < 1.0:
+			_dyn = 1.0
+			_apply_res()
+	if not Droid.on() or fps_cap != 0 or state != "race" or paused or _dyn < 0.75 or (gfx != null and gfx.running):
+		_dyn_low = 0
+		_dyn_t = 0.0
+		_dyn_n = 0
+		return
+	_dyn_t += dt
+	_dyn_n += 1
+	if _dyn_t < 2.0:
+		return
+	var f := _dyn_n / _dyn_t
+	_dyn_t = 0.0
+	_dyn_n = 0
+	_dyn_low = _dyn_low + 1 if f < 56.0 else 0
+	if _dyn_low >= 3:   # (six seconds in a row: not one slow moment)
+		_dyn_low = 0
+		_dyn -= 0.1
+		_apply_res()
+		print("ANDROID 3D view a step smaller: %d%% (race fps %.1f)" % [int(round(get_viewport().scaling_3d_scale * 100.0)), f])
+
+
 func _auto_fps(dt: float) -> void:
+	_auto_res(dt)
 	if not is_phone or fps_cap != 0:
 		if _auto60:
 			_auto60 = false
@@ -2727,8 +2765,8 @@ func _apply_res() -> void:
 	else:
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	vp.msaa_3d = _msaa()
-	vp.mesh_lod_threshold = 2.0 if is_phone else 1.0   # (phone: karts and drivers swap to their lighter shapes a little sooner)
-	vp.scaling_3d_scale = res_scale
+	vp.mesh_lod_threshold = (4.0 if Droid.on() else 2.0) if is_phone else 1.0   # (phone: karts and drivers swap to their lighter shapes a little sooner)
+	vp.scaling_3d_scale = res_scale if gfx != null and gfx.running else maxf(res_scale * _dyn, minf(res_scale, 0.5))
 	vp.fsr_sharpness = 0.25 if sharpen_on else 2.0
 	btn_res.text = "Resolution: %d%%" % int(round(res_scale * 100.0))
 
@@ -6512,7 +6550,7 @@ func _apply_quality() -> void:
 	# a little light bounces between nearby surfaces; textures stay sharp at a glance along the road; and glossy
 	# paint reflects a finer sky. Off is the web's Ultra exactly.
 	var plus := pc_plus and quality >= 2 and not is_phone
-	vp.anisotropic_filtering_level = Viewport.ANISOTROPY_16X if plus else Viewport.ANISOTROPY_8X
+	vp.anisotropic_filtering_level = Viewport.ANISOTROPY_16X if plus else (Viewport.ANISOTROPY_4X if Droid.on() else Viewport.ANISOTROPY_8X)
 	if env == null or sun == null:
 		return
 	env.ssao_enabled = quality >= 2 and not is_phone and ao_on
@@ -6570,6 +6608,9 @@ func _apply_quality() -> void:
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 			sun.directional_shadow_split_1 = 0.08
 			sun.directional_shadow_blend_splits = true
+			if Droid.on() and quality < 2:   # (the same first 24 m; beyond 120 m the shadows cost an Android tablet more than they show)
+				sun.directional_shadow_max_distance = 120.0
+				sun.directional_shadow_split_1 = 0.2
 		sun.light_angular_distance = 0.0
 		sun.shadow_blur = 1.2
 	_toy_sun()
