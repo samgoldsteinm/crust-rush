@@ -58,8 +58,78 @@ static func say(t: String) -> void:
 ## A share alone won't do: 75% of a 1080 x 2400 phone is 1.5 million, but of a 3504 x 2190 tablet (the owner's Lenovo Idea Tab
 ## Pro Gen 2) 4.3 million, more than an iPhone 17 Pro Max draws at 100%. Settings > Test my phone finds the best for each
 static func first_res(screen: Vector2i, tier: int) -> float:
-	var px := maxf(1.0, float(screen.x) * float(screen.y))
+	var px := maxf(1.0, float(screen.x) * float(screen.y)) * pow(draw_share(screen), 2.0)
 	return clampf(snappedf(sqrt((1.7e6 if tier >= 1 else 1.1e6) / px), 0.05), 0.5, 1.0)
+
+
+## the phone's memory in GB (Godot answers -1 on Android, so the system is asked: its number of memory pages times their size)
+static func memory_gb() -> float:
+	if not on():
+		return float(OS.get_memory_info().get("physical", 0)) / 1073741824.0
+	if _mem < 0.0:
+		_mem = 0.0
+		var c = JavaClassWrapper.wrap("android.system.Os")
+		if c != null:
+			_mem = float(c.sysconf(98)) * float(c.sysconf(39)) / 1073741824.0   # (_SC_PHYS_PAGES, _SC_PAGESIZE)
+	return _mem
+
+
+static var _mem := -1.0
+
+
+## tests on a real device: `adb shell setprop debug.crustrush CR_SCREEN_PX=2.4,CR_STEADY=0` before the game starts sets these (only
+## these; the setting is gone when the device restarts)
+static func test_args() -> void:
+	if not on():
+		return
+	var got := []
+	OS.execute("/system/bin/getprop", ["debug.crustrush"], got)
+	for a in "".join(got).strip_edges().split(",", false):
+		var k := a.get_slice("=", 0)
+		if a.contains("=") and k in ["CR_SCREEN_PX", "CR_STEADY", "CR_RES", "CR_QUALITY"]:
+			OS.set_environment(k, a.get_slice("=", 1))
+			say("test setting " + a)
+
+
+## A sharp tablet's screen has more pixels than its graphics chip can fill: the owner's Lenovo Idea Tab Pro Gen 2 has 7.7 million
+## (twice an iPhone 17 Pro Max's), and with the race's display, the final colour pass and the menus' glass drawn at all of them a
+## race ran at 26 to 41 frames a second even on Fast (2026-12-26). Above SCREEN_PX the whole picture is drawn at a share of the
+## screen's size and the screen's own last step stretches it. Only the drawing server is told: every place and touch in the game
+## stays in the window's own size. CR_SCREEN_PX (millions) tries another limit
+const SCREEN_PX := 2.6e6
+
+
+static func draw_share(screen: Vector2i) -> float:
+	var e := OS.get_environment("CR_SCREEN_PX")
+	if not on() and e == "":
+		return 1.0
+	var most := float(e) * 1e6 if e != "" else SCREEN_PX
+	return minf(1.0, sqrt(most / maxf(1.0, float(screen.x) * float(screen.y))))
+
+
+## after every change of the window's size (Godot sets its own size then), and once at the start
+static func fit_drawing(vp: Viewport) -> void:
+	var win := vp as Window
+	if win == null or DisplayServer.get_name() == "headless":
+		return
+	var k := draw_share(win.size)
+	if k > 0.97:
+		return
+	var st := vp.get_stretch_transform()
+	var want := st.get_scale().x * k
+	if absf(vp.oversampling_override - want) > 0.001:
+		vp.oversampling_override = want   # (letters drawn at the size they show; Godot sets its own size again and says so: we come back)
+	var px := Vector2i((Vector2(win.size) * k).round())
+	px -= px % 2
+	var rid := vp.get_viewport_rid()
+	RenderingServer.viewport_set_size(rid, px.x, px.y)
+	RenderingServer.viewport_set_global_canvas_transform(rid, Transform2D(0.0, Vector2(px) / Vector2(win.size), 0.0, Vector2.ZERO) * st * vp.global_canvas_transform)
+	if px != _drawn:
+		_drawn = px
+		say("drawing %s of the screen's %s" % [px, win.size])
+
+
+static var _drawn := Vector2i.ZERO
 
 
 ## Qualcomm's Adreno 825 (the owner's Lenovo Idea Tab Pro Gen 2) scrambles two bands of pixels across the menus and the race's
@@ -78,7 +148,7 @@ static func needs_steady() -> bool:
 
 
 static func steady_2d(host: Node, want: bool) -> void:
-	var yes := want and needs_steady()
+	var yes := want and needs_steady() and OS.get_environment("CR_STEADY") != "0"
 	host.get_viewport().msaa_2d = Viewport.MSAA_2X if yes else Viewport.MSAA_DISABLED
 	if yes and not is_instance_valid(_sheet):
 		_sheet = CanvasLayer.new()

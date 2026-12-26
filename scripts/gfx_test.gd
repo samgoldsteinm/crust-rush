@@ -519,7 +519,7 @@ func _report(rows: Array, pick: int, stopped: bool, map0: String, secs: float) -
 		"gpu": RenderingServer.get_video_adapter_name(),
 		"gpu_vendor": RenderingServer.get_video_adapter_vendor(),
 		"renderer": RenderingServer.get_current_rendering_method() + " / " + RenderingServer.get_current_rendering_driver_name(),
-		"ram_gb": snappedf(float(OS.get_memory_info().get("physical", 0)) / 1073741824.0, 0.1),
+		"ram_gb": snappedf(Droid.memory_gb(), 0.1),
 		"screen": "%dx%d @ %d Hz" % [DisplayServer.screen_get_size().x, DisplayServer.screen_get_size().y, int(DisplayServer.screen_get_refresh_rate())],
 		"window": "%dx%d" % [DisplayServer.window_get_size().x, DisplayServer.window_get_size().y],
 		"scale": Droid.scale(),

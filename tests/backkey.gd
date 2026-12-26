@@ -3,8 +3,9 @@ extends Node
 
 func _back(main) -> void:
 	main._notification(NOTIFICATION_WM_GO_BACK_REQUEST)
-	for i in 4:
-		await get_tree().process_frame
+	await get_tree().process_frame
+	main._notification(NOTIFICATION_WM_GO_BACK_REQUEST)   # (a phone's Back key comes twice, a frame apart)
+	await get_tree().create_timer(0.4).timeout
 
 
 func _ready() -> void:

@@ -175,7 +175,7 @@ static func phone_tier() -> int:
 	var fam := 0
 	if model.begins_with("iPhone"):
 		fam = int(model.trim_prefix("iPhone").get_slice(",", 0))
-	var gb := float(OS.get_memory_info().get("physical", 0)) / 1073741824.0
+	var gb := Droid.memory_gb()
 	if fam >= 16 and gb >= 7.0:
 		return 2
 	if fam >= 14 and gb >= 3.5:
@@ -201,6 +201,7 @@ static func phone_defaults() -> Array:
 
 func _ready() -> void:
 	pad_menu_actions()
+	Droid.test_args()
 	is_phone = OS.has_feature("mobile") or DisplayServer.is_touchscreen_available() and OS.get_name() in ["iOS", "Android"]
 	quality = int(phone_defaults()[0]) if is_phone else 2
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -216,6 +217,12 @@ func _ready() -> void:
 		_fit_window.call_deferred(true)
 		GameCenter.sync()   # (iPhone) the achievements already won, to Game Center once the player is signed in
 	Droid.steady_2d(self, steady)
+	if OS.get_environment("CR_QUALITY") != "" and Droid.on():
+		quality = int(OS.get_environment("CR_QUALITY"))
+	if OS.get_environment("CR_RES") != "" and Droid.on():
+		res_scale = float(OS.get_environment("CR_RES"))
+	get_viewport().size_changed.connect(func(): Droid.fit_drawing(get_viewport()))
+	Droid.fit_drawing(get_viewport())
 	# On a phone, put a loading screen up and let it be drawn before the heavy loading below: iOS closes an app that
 	# takes about 20 seconds to show its first picture, and the first launches (building the shaders) took longer.
 	# The loading screen goes up first and is drawn before the heavy loading below: iOS closes an app that takes about 20 seconds to
@@ -298,7 +305,7 @@ func _ready() -> void:
 		await RenderingServer.frame_post_draw
 		boot_layer.queue_free()
 		if Droid.on():
-			print("ANDROID READY: %d tracks, tier %d, scale %.2f, %s, safe %s, heat %d" % [maps.size(), phone_tier(), Droid.scale(), DisplayServer.window_get_size(), DisplayServer.get_display_safe_area(), Droid.heat()])   # (tools/android_check.sh waits for this)
+			print("ANDROID READY: %d tracks, tier %d, %.1f GB, scale %.2f, %s, safe %s, heat %d" % [maps.size(), phone_tier(), Droid.memory_gb(), Droid.scale(), DisplayServer.window_get_size(), DisplayServer.get_display_safe_area(), Droid.heat()])   # (tools/android_check.sh waits for this)
 
 
 # ---------------------------------------------------------------- world
@@ -3142,10 +3149,20 @@ func _pause_settings() -> void:
 	menu.show_modal("set")
 
 
+var _back_at := -1000
+
+
 ## Android's Back: Esc everywhere (closes a pop-up, goes back a screen, pauses the race); on the home screen it leaves the game
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED and Droid.on():
+		Droid.fit_drawing(get_viewport())
 	if what != NOTIFICATION_WM_GO_BACK_REQUEST:
 		return
+	# Godot tells of one press twice (as a key, and as Android's own Back): a race paused and went on again at once
+	var now := Time.get_ticks_msec()
+	if now - _back_at < 250:
+		return
+	_back_at = now
 	if menu != null and menu.visible and menu.cur == "home" and menu.modal == null:
 		Droid.leave()
 		return
