@@ -30,11 +30,25 @@ for i in 1 2 3; do
   adb shell pidof $pkg > /dev/null && break
 done
 ready=0
-for i in $(seq 60); do
-  sleep 5
-  adb logcat -d -s godot | grep -q "ANDROID READY" && { ready=1; echo "ready after about $((i * 5)) s"; break; }
-  [ "$i" = 12 ] && { shot 01_start; stuck; }
-done
+wait_ready() {
+  local i
+  for i in $(seq 60); do
+    sleep 5
+    adb logcat -d -s godot | grep -q "ANDROID READY" && { ready=1; echo "ready after about $((i * 5)) s"; break; }
+    [ "$i" = 12 ] && { shot 01_start; stuck; }
+  done
+}
+wait_ready
+# the emulator's own graphics driver (vulkan.ranchu) sometimes stops answering, with the game's threads waiting in it (2026-12-26, 3 runs of 6
+# on Android 17). Only then: once more from the start. A hang anywhere else is the game's, and fails
+if [ $ready = 0 ]; then
+  stuck > /dev/null 2>&1
+  if [ "$(grep -c 'vulkan.ranchu.so (.*VulkanStreamGuest::read' shots/stacks.txt)" -gt 0 ]; then
+    echo "::warning::the emulator's graphics driver stopped answering: starting the game once more"
+    adb shell am force-stop $pkg; sleep 5; adb logcat -c
+    adb shell am start -W -n $pkg/com.godot.game.GodotAppLauncher | tail -4; wait_ready
+  fi
+fi
 if [ $ready = 0 ]; then shot 02_never_ready; stuck; logs; tail -40 shots/game.txt; echo "::error::the game never got to its menu"; exit 1; fi
 sleep 10; shot 02_home
 tap() { adb shell input tap "$1" "$2"; sleep "$3"; }   # (places on the 1200 x 540 screen)
