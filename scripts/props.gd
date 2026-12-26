@@ -70,6 +70,10 @@ func build(data: Dictionary, lvl: int) -> Dictionary:
 		var hd: Mesh = null
 		if level >= 1 and hk != "":
 			hd = _hd_mesh(hk, info, kd, String(key))
+			# a forest tree is recorded as two or three crossed picture cards, without the picture: far off (and as a shadow)
+			# they were white squares
+			if hd != null and _arr(kd, "C").is_empty() and _arr(kd, "P").size() <= 36:
+				proto = _plain_tree(hk, info)
 		var xf := _transforms(kd, list)
 		if hd != null:
 			stats["hd"] += list.size()
@@ -223,6 +227,67 @@ func _proto_mesh(kd: Dictionary) -> ArrayMesh:
 		gm.vertex_color_use_as_albedo = true
 		gm.vertex_color_is_srgb = false
 		am.surface_set_material(1, gm)
+	return am
+
+
+## a light solid tree (about 80 triangles) with the finished one's outline and colour, for the far ones
+func _plain_tree(kind: String, info: Dictionary) -> ArrayMesh:
+	var ck := "plain|%s|%.1f|%.1f|%s|%d" % [kind, info["h"], info["rad"], str((info["leaf"] as Vector3).snapped(Vector3.ONE * 0.01)), hash(info["prof"])]
+	if _meshes.has(ck):
+		return _meshes[ck]
+	var y0: float = info["cy0"]
+	var y1: float = info["cy1"]
+	var h: float = info["h"]
+	var prof: PackedFloat32Array = info["prof"]
+	var lf: Vector3 = (info["leaf"] as Vector3) * 0.8
+	var tk: Vector3 = info["trunk"]
+	var rings: Array = []      # [height, radius, colour]
+	var bark := Color(tk.x, tk.y, tk.z)
+	var rmax := 0.3
+	for r in prof:
+		rmax = maxf(rmax, r)
+	if kind == "bush":
+		y0 = h * 0.05
+	else:
+		rings.append([0.0, clampf(rmax * 0.1, h * 0.012, h * 0.035), bark])
+		rings.append([y0, clampf(rmax * 0.08, h * 0.01, h * 0.03), bark])
+	var tiers := 5 if kind == "pine" else 6
+	var lump := 0.12 if kind == "pine" else 0.24
+	for t in tiers:
+		var f := float(t) / tiers
+		var r1 := prof[clampi(int((f + 0.5 / tiers) * prof.size()), 0, prof.size() - 1)] * 0.8
+		var dark := 0.7 + 0.3 * f
+		var c := Color(lf.x * dark, lf.y * dark, lf.z * dark)
+		rings.append([lerpf(y0, y1, f), r1, c])
+		if kind == "pine":      # each tier draws in under the next one
+			rings.append([lerpf(y0, y1, f + 0.85 / tiers), r1 * 0.45, c * 1.15])
+	rings.append([y1, 0.02, Color(lf.x, lf.y, lf.z)])
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := 7
+	for i in rings.size():
+		for s in n + 1:
+			var a := TAU * float(s % n) / n + i * 0.4
+			var o := Vector3(cos(a), 0.0, sin(a))
+			var cv: Color = rings[i][2]
+			if kind != "pine" and i > 1:      # light and dark clumps, or a crown is one flat green ball
+				cv = cv * (0.8 + 0.35 * sin(s % n * 4.1 + i * 2.3))
+			st.set_color(Color(cv.r, cv.g, cv.b))
+			st.set_normal((o + Vector3.UP * 0.45).normalized())
+			st.add_vertex(o * float(rings[i][1]) * (1.0 + lump * sin(s % n * 2.4 + i * 1.7)) + Vector3.UP * float(rings[i][0]))
+	for i in rings.size() - 1:
+		for s in n:
+			var p := i * (n + 1) + s
+			var q := p + n + 1
+			for k in [p, p + 1, q, p + 1, q + 1, q]:
+				st.add_index(k)
+	var am := st.commit()
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = false
+	m.roughness = 0.85
+	am.surface_set_material(0, m)
+	_meshes[ck] = am
 	return am
 
 
