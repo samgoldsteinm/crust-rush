@@ -52,3 +52,11 @@ static func scale() -> float:
 static func say(t: String) -> void:
 	if on():
 		print("ANDROID ", t)
+
+
+## an Android device's first 3D resolution, from how many pixels its screen has: about 1.7 million drawn (1.1 on a weaker one).
+## A share alone won't do: 75% of a 1080 x 2400 phone is 1.5 million, but of a 3504 x 2190 tablet (the owner's Lenovo Idea Tab
+## Pro Gen 2) 4.3 million, more than an iPhone 17 Pro Max draws at 100%. Settings > Test my phone finds the best for each
+static func first_res(screen: Vector2i, tier: int) -> float:
+	var px := maxf(1.0, float(screen.x) * float(screen.y))
+	return clampf(snappedf(sqrt((1.7e6 if tier >= 1 else 1.1e6) / px), 0.05), 0.5, 1.0)

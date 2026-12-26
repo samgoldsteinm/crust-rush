@@ -101,8 +101,19 @@ jobs:
             sed -i '' "s/^application\/app_store_team_id=.*/application\/app_store_team_id=\"$APPLE_TEAM_ID\"/" export_presets.cfg
           fi
           mkdir -p build/ios
-          ./Godot.app/Contents/MacOS/Godot --headless --path . --export-release "iOS" build/ios/CrustRush.ipa 2>&1 | tee export.log | tail -40
-          echo "--- shader baking:"; grep -iE 'bak|shader' export.log | head -20 || echo "(no shader-baking lines)"
+          # drawn with the Mac's own graphics, not --headless: only then does Godot get the shaders ready, so effects don't stutter
+          # the first time they show. If that fails or hangs (12 minutes), the export is done the plain way instead
+          xcodebuild -downloadComponent MetalToolchain 2>&1 | tail -2 || true
+          G=./Godot.app/Contents/MacOS/Godot
+          perl -e 'alarm 720; exec @ARGV' "$G" --path . --rendering-driver metal --rendering-method mobile --audio-driver Dummy \
+            --export-release "iOS" build/ios/CrustRush.ipa > export.log 2>&1 || echo "::warning::the export with shaders stopped early"
+          grep -v "Storing File" export.log | tail -40 || true
+          n=$(find .godot -path '*shader_baker*' -type f 2>/dev/null | wc -l | tr -d ' '); echo "shaders made ready: $n files"
+          if [ "$n" = 0 ] || [ ! -d build/ios/CrustRush.xcodeproj ] || grep -qiE "Project export for preset .* failed" export.log; then
+            echo "::warning::no shaders made ready: exporting the plain way"
+            rm -rf build/ios && mkdir -p build/ios
+            "$G" --headless --path . --export-release "iOS" build/ios/CrustRush.ipa 2>&1 | tee export.log | tail -40
+          fi
           ls -la build/ios
 
       - name: Put the tracks in the app, number the build, and fill in the App Store details

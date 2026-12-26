@@ -186,6 +186,9 @@ static func phone_tier() -> int:
 
 ## a phone's first graphics settings for its tier: [quality, resolution, frame cap]
 static func phone_defaults() -> Array:
+	if Droid.on():
+		var t := phone_tier()
+		return [mini(t, 1), Droid.first_res(DisplayServer.screen_get_size(), t), 0]
 	match phone_tier():
 		2:
 			return [1, 0.85, 0]      # shadows and glow, 85%, Auto: the ProMotion screen's 120 Hz, 60 once the phone warms up
