@@ -3956,7 +3956,7 @@ func _modal_body(kind: String) -> Control:
 	g.add_theme_constant_override("v_separation", zi(14))
 	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(g)
-	var items: Array = how_to() if kind == "how" else (TIPS if kind == "tips" else [["", "Coming to the PC version soon."]])
+	var items: Array = how_to() if kind == "how" else ((TIPS_PHONE if phone_menu() else TIPS) if kind == "tips" else [["", "Coming to the PC version soon."]])
 	for it in items:
 		var card := panel(glass(16.0, Vector4(16, 14, 16, 14)))
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3978,6 +3978,17 @@ func _modal_body(kind: String) -> Control:
 
 ## How to play (the keys named are your current ones)
 static func how_to() -> Array:
+	if phone_menu():   # (a touch screen: the web game's own words for it)
+		return [
+			["Driving.", "Your kart accelerates on its own. Touch the left half of the screen to steer left and the right half to steer right. The Drift / Brake buttons sit in both bottom corners. When you're slow, hold one to brake or reverse."],
+			["Hazards.", "Some tracks have slow traffic to weave through, critters that spin you out, pools that swallow karts (you get fished out a moment later) and a train crossing. Hit the ramp before the crossing to jump the train."],
+			["Drift.", "At speed, tap Drift once to start drifting. It stays on by itself. Steer to guide the slide. Straighten out too much and the drift ends on its own, or tap Drift again to end it. Sparks go yellow, orange, then red, and ending the drift gives you a boost."],
+			["Awards.", "Achievements track your racing across every session: wins, podiums, drift boosts, loops, glide time and more."],
+			["Items.", "You can hold two, side by side. Tap a slot to use it: traps drop onto the road behind you, everything else fires forward. Hold Rear to look back; items fire backwards while you look."],
+			["Special.", "Every driver has their own. The ring around its button fills as it charges; tap it when it glows."],
+			["Controllers.", "Xbox, PlayStation, Backbone and GameCube controllers work too. Their buttons are in Settings, Controls."],
+			["Chili Boost.", "A burst of speed that works even on the cheese."],
+		]
 	return [
 		["Driving.", "Your kart accelerates on its own. Steer with %s and %s, or the left stick. Hold the Drift / Brake key (%s; LT on a controller) to brake or reverse when you're slow." % [Keys.list("left"), Keys.list("right"), Keys.list("brake")]],
 		["Hazards.", "Some tracks have slow traffic to weave through, critters that spin you out, pools that swallow karts (you get fished out a moment later) and a train crossing. Hit the ramp before the crossing to jump the train."],
@@ -3986,6 +3997,13 @@ static func how_to() -> Array:
 		["Items.", "You can hold two, side by side. %s uses the first, %s the second: traps drop onto the road behind you, everything else fires forward. Hold %s (X on a controller) to look back; items fire backwards while you look." % [Keys.list("item1"), Keys.list("item2"), Keys.list("look")]],
 		["Chili Boost.", "A burst of speed that works even on the cheese."],
 	]
+
+const TIPS_PHONE := [
+	["Let the game choose.", "Settings, Graphics, Test my phone: the computer drives for about a minute, then the game keeps the best settings that run smoothly on your device."],
+	["Pick a graphics preset.", "Settings, Graphics: Ultra on the newest phones, Balanced on most, Fast on older ones. Everything looks its best on the highest preset that stays smooth."],
+	["Frame rate.", "Auto runs at your screen's full rate and drops to 60 when the device warms up or a race can't keep up. Choose 60 to stay cooler and save battery."],
+	["Battery saver.", "Low power modes hold the whole device back, races included. Turn them off, or plug in, for the smoothest racing."],
+]
 
 const TIPS := [
 	["Pick a graphics preset.", "Settings, Graphics: Ultra on a gaming PC, Balanced on most others, Fast on older laptops. PC extras adds longer, softer shadows and bounce light on Ultra; turn it off for a few more frames."],

@@ -2948,6 +2948,8 @@ func _build_pause() -> void:
 	# your own music, controlled from here in any race or mode (iPhone: Apple Music; Settings > Sound has the rest)
 	if AppleMusic.available():
 		v.add_child(AppleMusic.Card.new(menu, _own_music_on, true))
+	elif Droid.can_media():
+		v.add_child(_media_row())
 	res.grab_focus.call_deferred()
 
 
@@ -3506,7 +3508,7 @@ func _sim_tick(dt: float) -> void:
 	if race.sb != null:
 		_sb_tick()
 	if state == "race":
-		if not auto_drive and kart != null and not kart.finished:
+		if _counts() and kart != null and not kart.finished:
 			if kart.glide:
 				Ach.add("glide", dt)
 			if race.race_time > 8.0 and race.stand.size() > 1 and race.stand[race.stand.size() - 1] == kart:
@@ -3791,10 +3793,16 @@ func _fin_cam(dt: float, k: Kart, rx: float, ry: float, rz: float, rma: float) -
 	cam.fov = fov if (cut or sh == 0) else cam.fov + (fov - cam.fov) * minf(1.0, dt * 6.0)
 
 
+## whether what your kart does counts towards your records and awards: not while a test drives it (the automatic tests, and
+## Settings > Test my phone, Check every map and What costs what, which used to earn awards for you, 2026-12-26)
+func _counts() -> bool:
+	return not auto_drive and not (gfx != null and gfx.running)
+
+
 ## the player's run is in: personal best, recent races, achievements (not in the automatic test drives)
 func _progress_finish() -> void:
 	last_run = {}
-	if auto_drive or kart == null or kart.est:
+	if not _counts() or kart == null or kart.est:
 		return
 	var cls := String(sel["cls"])
 	var run := ghost.finish() if ghost != null and race.mode != "lss" else {}
@@ -3858,7 +3866,7 @@ func _drain_events() -> void:
 			var mine := k == kart
 			if e.begins_with("boost") and e.length() == 6:
 				var tier := int(e.right(1))
-				if mine and tier == 3 and not auto_drive and state == "race":
+				if mine and tier == 3 and _counts() and state == "race":
 					Ach.add("drift3")
 				if mine:
 					_shake(0.15 + tier * 0.05)
@@ -3868,7 +3876,7 @@ func _drain_events() -> void:
 					_shake(0.25)
 					sfx.play("boost", 0.7)
 			elif e == "sc" or e == "sc_new":
-				if mine and not auto_drive and state == "race":
+				if mine and _counts() and state == "race":
 					Ach.add("routes")
 				if mine and e == "sc_new" and not found_sc.has(k.sc):
 					# a hidden shortcut found for the first time this race
@@ -3876,7 +3884,7 @@ func _drain_events() -> void:
 					sfx.play("tier", 0.9, 1.3)
 					_edge(Color("#7dff8a"), true)
 			elif e == "loopout":
-				if mine and not auto_drive and state == "race":
+				if mine and _counts() and state == "race":
 					Ach.add("loops")
 				if mine:
 					_shake(0.5)
@@ -3940,7 +3948,7 @@ func _drain_events() -> void:
 			sfx.play("pickup", 0.8 if ed["k"] == kart else _near(ed["k"]) * 0.3)
 		elif t == "use":
 			var it: String = ed["it"]
-			if ed["k"] == kart and not auto_drive and state == "race":
+			if ed["k"] == kart and _counts() and state == "race":
 				Ach.add("items")
 			stats["used"][it] = int(stats["used"].get(it, 0)) + 1
 			var k2: Kart = ed["k"]
@@ -3958,7 +3966,7 @@ func _drain_events() -> void:
 				_edge(Color("#fff3c4"), true)
 		elif t == "unshield" or t == "absorb":
 			var k3: Kart = ed["k"]
-			if k3 == kart and t == "absorb" and not auto_drive:
+			if k3 == kart and t == "absorb" and _counts():
 				Ach.add("blocks")
 			sfx.play("block", 0.9 if k3 == kart else _near(k3) * 0.5)
 			if k3 == kart:
@@ -5918,9 +5926,11 @@ func _settings_panel() -> Control:
 			]))
 			if AppleMusic.available():
 				c.add_child(AppleMusic.Card.new(menu, _own_music_on))
+			elif Droid.can_media():
+				c.add_child(_media_row())
 			var om := menu.hbox(10)
 			om.add_child(menu.label("Other apps", menu.f_bold, 15.0, Color("#fff4dc")))
-			for oa in [["spotify", "Open Spotify"], ["ytmusic", "Open YouTube Music"]]:
+			for oa in ([["applemusic", "Open Apple Music"]] if Droid.on() else []) + [["spotify", "Open Spotify"], ["ytmusic", "Open YouTube Music"]]:
 				var ob := menu.button(String(oa[1]), "ghost", 14.0, Vector4(14, 8, 14, 8))
 				var which := String(oa[0])
 				ob.pressed.connect(func():
@@ -5945,7 +5955,7 @@ func _settings_panel() -> Control:
 			c.add_child(_controls_table())
 		"items":
 			c.add_child(menu.section_label("Items"))
-			c.add_child(menu.para("Hold up to two items and use either slot. Items marked drop land on the road behind you; everything else fires or works forward. Click an item to switch it on or off for races; your choice is saved, and in a friends' race the host's choice is used. Locked items are rewards from Awards.", 13.0, Color("#c2a58c"), 720.0))
+			c.add_child(menu.para("Hold up to two items and use either slot. Items marked drop land on the road behind you; everything else fires or works forward. " + ("Tap" if is_phone else "Click") + " an item to switch it on or off for races; your choice is saved, and in a friends' race the host's choice is used. Locked items are rewards from Awards.", 13.0, Color("#c2a58c"), 720.0))
 			c.add_child(_item_grid())
 			var all_on := menu.button("Turn all items back on", "ghost", 14.0, Vector4(14, 8, 14, 8))
 			all_on.pressed.connect(func():
@@ -6270,6 +6280,7 @@ const ITEM_NAMES := {"chili": "Chili Boost", "pepperoni": "Pepperoni", "oil": "O
 func _item_grid() -> Control:
 	var g := GridContainer.new()
 	g.columns = 5
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL   # (the whole row: at 128 wide the longest names ran out of their boxes)
 	g.add_theme_constant_override("h_separation", menu.zi(8))
 	g.add_theme_constant_override("v_separation", menu.zi(8))
 	for it in ITEM_NAMES:
@@ -6277,6 +6288,8 @@ func _item_grid() -> Control:
 		var on: bool = not locked and item_set.get(it, true) != false
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(menu.z(128), menu.z(46))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.clip_contents = true
 		b.focus_mode = Control.FOCUS_ALL
 		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		var st := menu.glass(10.0, Vector4(6, 4, 6, 4))
@@ -6363,6 +6376,23 @@ var own_music := false    # Settings > Sound > Use my own music: the game's soun
 
 
 ## (Settings > Sound) playing your own music: Apple Music from the card, or Spotify / YouTube Music opened from here
+## Android: previous, play / pause and next for whichever music app played last (Apple Music, Spotify, YouTube Music...), as a
+## headset's buttons work. The iPhone has Apple Music's whole player here (AppleMusic.Card)
+func _media_row() -> Control:
+	var h := menu.hbox(8)
+	var l := menu.label("Your music app", menu.f_bold, 15.0, Color("#fff4dc"))
+	h.add_child(l)
+	for m in [["Previous", 88], ["Play / pause", 85], ["Next", 87]]:
+		var b := menu.button(String(m[0]), "pill" if int(m[1]) == 85 else "ghost", 14.0, Vector4(14, 8, 14, 8))
+		var code := int(m[1])
+		b.pressed.connect(func():
+			Droid.media_key(code)
+			if code == 85:
+				_own_music_on())
+		h.add_child(b)
+	return h
+
+
 func _own_music_on() -> void:
 	if own_music:
 		return

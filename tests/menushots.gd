@@ -26,7 +26,11 @@ func _ready() -> void:
 			main.menu.show_modal("set"), "p_set_controls"],
 		[6, func(): main.menu.show_modal("mp"), "p_mp"],
 		[6, func(): main.menu.show_modal("how"), "p_how"],
-		[6, func(): main.menu.show_modal("rec"), "p_rec"],
+		[6, func(): main.menu.show_modal("tips"), "p_tips"],
+		[6, func():
+			main.set_tab = "sound"
+			main.menu.show_modal("set"), "p_set_sound"],
+[6, func(): main.menu.show_modal("rec"), "p_rec"],
 		[6, func(): main.menu.show_modal("ach"), "p_ach"],
 		[6, func():
 			main._apply_cheat("UNLOCK")
@@ -75,7 +79,7 @@ func _process(_dt: float) -> void:
 		return
 	if si > 0 and String(steps[si - 1][2]) != "":
 		var img := get_viewport().get_texture().get_image()
-		img.save_png(ProjectSettings.globalize_path("res://build/menu/%s.png" % steps[si - 1][2]))
+		img.save_png(ProjectSettings.globalize_path("res://build/menu/%s%s.png" % [OS.get_environment("T_PRE"), steps[si - 1][2]]))
 		print("MENU shot ", steps[si - 1][2])
 	if si >= steps.size():
 		get_tree().quit(0)

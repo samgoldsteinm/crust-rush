@@ -34,6 +34,23 @@ static func heat() -> int:
 	return _heat
 
 
+## a headset button's press for the music app that played last: 85 play / pause, 87 next, 88 previous (KeyEvent.KEYCODE_MEDIA_...)
+static func can_media() -> bool:
+	return on() or OS.get_environment("CR_MEDIA_FAKE") == "1"
+
+
+static func media_key(code: int) -> void:
+	var rt := _rt()
+	var ke = JavaClassWrapper.wrap("android.view.KeyEvent") if rt != null else null
+	var ctx = rt.getApplicationContext() if rt != null else null
+	var am = ctx.getSystemService("audio") if ctx != null else null
+	if ke == null or am == null:
+		return
+	for act in [0, 1]:   # (down, up)
+		am.dispatchMediaKeyEvent(ke.KeyEvent(act, code))
+	say("music key %d" % code)
+
+
 ## to the phone's home screen, with the game left open behind it (what Back does on an app's first screen)
 static func leave() -> void:
 	var rt := _rt()
