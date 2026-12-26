@@ -197,15 +197,21 @@ func _draw_sauce() -> void:
 		var c := Vector2(float(b[0]) * vs.x, float(b[1]) * vs.y)
 		var r := float(b[2]) * vmin * 0.5
 		var rot := float(b[3])
-		for ring in 5:
-			var f := 1.0 - float(ring) / 5.0
-			var col := Color(0.94, 0.31, 0.2).lerp(Color(0.47, 0.04, 0.02), f)
-			var pts := PackedVector2Array()
+		if b.size() < 5:   # (a splat's outline, worked out once: a middle point and 28 round it)
+			var out := PackedVector2Array([Vector2.ZERO])
 			for i in 28:
 				var an := TAU * i / 28.0
 				var wob := 1.0 + 0.08 * sin(an * 3.0 + rot) + 0.05 * sin(an * 5.0 - rot)
-				pts.append(c + Vector2(cos(an), sin(an) * 0.8).rotated(rot) * r * f * wob)
-			draw_colored_polygon(pts, Color(col.r, col.g, col.b, 0.92 * sauce_a))
+				out.append(Vector2(cos(an), sin(an) * 0.8).rotated(rot) * wob)
+			b.append(out)
+			if _splat_idx.is_empty():
+				for i in 28:
+					_splat_idx.append_array([0, i + 1, (i + 1) % 28 + 1])
+		var shape: PackedVector2Array = b[4]
+		for ring in 5:
+			var f := 1.0 - float(ring) / 5.0
+			var col := Color(0.94, 0.31, 0.2).lerp(Color(0.47, 0.04, 0.02), f)
+			RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _splat_idx, Transform2D(0.0, Vector2(r, r) * f, 0.0, c) * shape, PackedColorArray([Color(col.r, col.g, col.b, 0.92 * sauce_a)]))
 
 
 func hit_flash() -> void:
@@ -1084,6 +1090,7 @@ var _grads := {}
 var _shades := {}
 static var _disc_pts := PackedVector2Array()
 static var _disc_idx := PackedInt32Array()
+static var _splat_idx := PackedInt32Array()
 static var _drift_pts: Array = []
 static var _DISC_COL := PackedColorArray([Color.WHITE])
 
