@@ -184,6 +184,7 @@ static func slop(view_short: float, screen_short: float, dpr: float) -> float:
 ## the list under a point: the innermost one that can scroll, in the topmost window of the menus
 func _scroll_at(p: Vector2) -> ScrollContainer:
 	var best: ScrollContainer = null
+	var still: ScrollContainer = null   # a list with everything in view (a tablet's garage): nothing to scroll, but a swipe over it is no tap either
 	var stack: Array = [get_tree().root]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
@@ -192,11 +193,17 @@ func _scroll_at(p: Vector2) -> ScrollContainer:
 		if n is ScrollContainer:
 			var sc := n as ScrollContainer
 			var bar := sc.get_v_scroll_bar()
-			if sc.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED and bar.max_value - bar.page > 1.0 				and sc.get_global_rect().has_point(p) and not (bar.visible and bar.get_global_rect().has_point(p)):
-				best = sc
+			if sc.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED and sc.get_global_rect().has_point(p) \
+					and not (bar.visible and bar.get_global_rect().has_point(p)):
+				if bar.max_value - bar.page > 1.0:
+					best = sc
+				else:
+					still = sc
 		var kids := n.get_children()
 		kids.reverse()
 		stack.append_array(kids)
+	if best == null:
+		best = still
 	# something else drawn over the list (a window on top) has the touch: leave it alone
 	var fo := get_viewport().gui_get_focus_owner()
 	if best != null and fo != null and fo.is_visible_in_tree() and fo.get_global_rect().has_point(p) and not best.is_ancestor_of(fo) and not fo.is_ancestor_of(best):
