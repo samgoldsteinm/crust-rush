@@ -115,7 +115,7 @@ var icons := {}
 var fps_cap := 60
 var res_scale := 1.0
 var is_phone := false
-var steady := true   # Android: no scrambled bands on Adreno chips (Droid.steady_2d)
+var steady2 := false   # Android: the slow way round scrambled bands on Adreno chips (Droid.steady_2d); drawing smaller cures them without it
 var quality := 2             # 0 Low (the web look), 1 High, 2 Ultra
 var hud_race: Control
 var panel_menu: PanelContainer
@@ -216,7 +216,7 @@ func _ready() -> void:
 		_load_settings()
 		_fit_window.call_deferred(true)
 		GameCenter.sync()   # (iPhone) the achievements already won, to Game Center once the player is signed in
-	Droid.steady_2d(self, steady)
+	Droid.steady_2d(self, steady2)
 	if OS.get_environment("CR_QUALITY") != "" and Droid.on():
 		quality = int(OS.get_environment("CR_QUALITY"))
 	if OS.get_environment("CR_RES") != "" and Droid.on():
@@ -5849,7 +5849,7 @@ func _settings_panel() -> Control:
 				["Frame rate", _fps_note(), "fps", [["0", "Auto"], ["60", "60"], ["90", "90"], ["120", "120"]] if is_phone else [["0", "Auto"], ["60", "60"], ["90", "90"], ["120", "120"], ["144", "144"]], str(fps_cap)],
 				["Resolution", "Draw the 3D view smaller and scale it up: a higher, steadier frame rate and a cooler phone. 85% looks close to full size." if Menu.phone_menu() else "Draw the 3D view smaller and scale it up for a higher frame rate. On most graphics cards AMD FSR 2 rebuilds the full-size picture (it does the anti-aliasing too): 85% looks close to full size and eases the load a lot.", "res", {"lo": 50, "hi": 100, "step": 5, "fmt": "%d%%", "mul": 0.01}, res_scale],
 				null if Menu.phone_menu() else ["Full screen", "F11 switches too.", "fs", on_off, "1" if DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN] else "0"],
-				["Screen fix", "Stops scrambled lines across the menus on some graphics chips. If races are black, turn this off.", "steady", on_off, "1" if steady else "0"] if Droid.needs_steady() else null,
+				["Screen fix", "Only for scrambled lines across the screen, which some graphics chips draw. It makes races a good deal slower.", "steady2", on_off, "1" if steady2 else "0"] if Droid.needs_steady() else null,
 				["Frame counter", "Show frames per second in the corner, on every screen.", "fpsc", on_off, "1" if fps_counter else "0"],
 			]))
 		"sound":
@@ -6405,9 +6405,9 @@ func _apply_setting(key: String, val: String) -> void:
 		"fps":
 			fps_cap = int(val)
 			_apply_fps()
-		"steady":
-			steady = val == "1"
-			Droid.steady_2d(self, steady)
+		"steady2":
+			steady2 = val == "1"
+			Droid.steady_2d(self, steady2)
 		"res":
 			res_scale = float(val)
 			_apply_res()
@@ -6643,10 +6643,11 @@ func _save_settings() -> void:
 	cf.set_value("gfx", "fps", fps_cap)
 	cf.set_value("gfx", "phone2", true)
 	cf.set_value("gfx", "phone3", true)
+	cf.set_value("gfx", "droid2", true)
 	cf.set_value("gfx", "res", res_scale)
 	cf.set_value("snd", "vol", sfx_vol)
 	cf.set_value("snd", "level", snd_level)
-	for k2 in ["shadows_on", "pc_plus", "hd_on", "ao_on", "light_mode", "ssr_on", "marks_on", "grade_on", "sharpen_on", "mblur_on", "dof_on", "scenery", "fps_counter", "cam_far", "cam_fp", "cam_d", "curs", "shake_on", "ghost_on", "item_set", "music_on", "own_music", "music_level", "look", "fs_on", "net_name", "steady"]:
+	for k2 in ["shadows_on", "pc_plus", "hd_on", "ao_on", "light_mode", "ssr_on", "marks_on", "grade_on", "sharpen_on", "mblur_on", "dof_on", "scenery", "fps_counter", "cam_far", "cam_fp", "cam_d", "curs", "shake_on", "ghost_on", "item_set", "music_on", "own_music", "music_level", "look", "fs_on", "net_name", "steady2"]:
 		cf.set_value("opt", k2, get(k2))
 	cf.set_value("opt", "stats_on", KartBuilder.stats_on)
 	Keys.save_to(cf)
@@ -6681,12 +6682,19 @@ func _load_settings() -> void:
 			res_scale = float(pd[1])
 		if fps_cap == 60:
 			fps_cap = int(pd[2])
+	# (droid2) Android before the picture was drawn smaller than a very sharp screen: every setting it had was found, by the game or by its
+	# test, while races ran at half the speed they do now, so they start again once
+	if Droid.on() and not cf.has_section_key("gfx", "droid2"):
+		var dd := phone_defaults()
+		quality = int(dd[0])
+		res_scale = float(dd[1])
+		fps_cap = int(dd[2])
 	# (phone3) the phone's 120 default became Auto (120, and 60 once it warms up); 144 is gone on a phone
 	if is_phone and not cf.has_section_key("gfx", "phone3") and (fps_cap == 120 or fps_cap > 120):
 		fps_cap = 0
 	sfx_vol = float(cf.get_value("snd", "vol", 1.0))
 	snd_level = float(cf.get_value("snd", "level", 1.0))
-	for k2 in ["shadows_on", "pc_plus", "hd_on", "ao_on", "light_mode", "ssr_on", "marks_on", "grade_on", "sharpen_on", "mblur_on", "dof_on", "scenery", "fps_counter", "cam_far", "cam_fp", "cam_d", "curs", "shake_on", "ghost_on", "item_set", "music_on", "own_music", "music_level", "look", "fs_on", "net_name", "steady"]:
+	for k2 in ["shadows_on", "pc_plus", "hd_on", "ao_on", "light_mode", "ssr_on", "marks_on", "grade_on", "sharpen_on", "mblur_on", "dof_on", "scenery", "fps_counter", "cam_far", "cam_fp", "cam_d", "curs", "shake_on", "ghost_on", "item_set", "music_on", "own_music", "music_level", "look", "fs_on", "net_name", "steady2"]:
 		var vv = cf.get_value("opt", k2, get(k2))
 		if typeof(vv) == typeof(get(k2)):
 			set(k2, vv)

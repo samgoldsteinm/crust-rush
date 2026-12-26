@@ -93,10 +93,11 @@ static func test_args() -> void:
 
 ## A sharp tablet's screen has more pixels than its graphics chip can fill: the owner's Lenovo Idea Tab Pro Gen 2 has 7.7 million
 ## (twice an iPhone 17 Pro Max's), and with the race's display, the final colour pass and the menus' glass drawn at all of them a
-## race ran at 26 to 41 frames a second even on Fast (2026-12-26). Above SCREEN_PX the whole picture is drawn at a share of the
+## race ran at 26 to 41 frames a second even on Fast (2026-12-26). It also cures that chip's scrambled bands (below): they came
+## with 3.6 million pixels, not with 2.6. Above SCREEN_PX the whole picture is drawn at a share of the
 ## screen's size and the screen's own last step stretches it. Only the drawing server is told: every place and touch in the game
 ## stays in the window's own size. CR_SCREEN_PX (millions) tries another limit
-const SCREEN_PX := 2.6e6
+const SCREEN_PX := 2.5e6
 
 
 static func draw_share(screen: Vector2i) -> float:
@@ -134,8 +135,9 @@ static var _drawn := Vector2i.ZERO
 
 ## Qualcomm's Adreno 825 (the owner's Lenovo Idea Tab Pro Gen 2) scrambles two bands of pixels across the menus and the race's
 ## display, where its drawing tiles meet: a fault in the chip's driver, reported to Godot as issue 125943 and not fixed there.
-## Drawing the flat layer with 2x edge smoothing avoids it, so every Adreno gets that (others of the 7 and 8 series are reported
-## with bands too, issue 115217), and so do the emulators, so that the build's check covers it. Settings > Graphics turns it off.
+## Drawing the picture smaller (fit_drawing) cures it on the owner's tablet. Drawing the flat layer with 2x edge smoothing does too,
+## but took a race there from 60 frames a second to 40, so it is only the "Screen fix" in Settings > Graphics, off to start, for
+## another chip that still shows bands (others of the 7 and 8 series are reported with them, issue 115217).
 ## The see-through sheet under everything: before the final colour pass reads the screen, Godot saves the smoothed 3D picture
 ## with a drawing step that has nothing in it, and the tablet skipped that step: the race stayed black, with old frames piling up
 ## (2026-12-26). With something to draw all over the screen, the step is done
@@ -144,11 +146,11 @@ static var _sheet: CanvasLayer = null
 
 static func needs_steady() -> bool:
 	var gpu := RenderingServer.get_video_adapter_name().to_lower()
-	return OS.get_environment("CR_2DMSAA") == "1" or (on() and (gpu.contains("adreno") or gpu.contains("llvmpipe") or gpu.contains("goldfish")))
+	return OS.get_environment("CR_2DMSAA") == "1" or (on() and gpu.contains("adreno"))
 
 
 static func steady_2d(host: Node, want: bool) -> void:
-	var yes := want and needs_steady() and OS.get_environment("CR_STEADY") != "0"
+	var yes := want and needs_steady() or OS.get_environment("CR_STEADY") == "1"
 	host.get_viewport().msaa_2d = Viewport.MSAA_2X if yes else Viewport.MSAA_DISABLED
 	if yes and not is_instance_valid(_sheet):
 		_sheet = CanvasLayer.new()
