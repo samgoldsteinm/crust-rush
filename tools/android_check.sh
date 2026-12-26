@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the app in an Android emulator: opens it, walks the menus into a race with Enter, presses Back, and keeps a picture of
+# Runs the app in an Android emulator: opens it, walks the menus into a race with a finger, presses Back, and keeps a picture of
 # each step and the game's log in shots/. (Its graphics are done by the processor: this checks that it works, not its speed.)
 #   tools/android_check.sh app.apk
 set -u
@@ -37,10 +37,13 @@ for i in $(seq 60); do
 done
 if [ $ready = 0 ]; then shot 02_never_ready; stuck; logs; tail -40 shots/game.txt; echo "::error::the game never got to its menu"; exit 1; fi
 sleep 10; shot 02_home
-key 66; key 66 15; shot 03_enter
-key 66; key 66 15; shot 04_enter
-key 66; key 66 15; shot 05_enter
-key 66; key 66 70; shot 06_race
+tap() { adb shell input tap "$1" "$2"; sleep "$3"; }   # (places on the 1200 x 540 screen)
+tap 310 240 12; shot 03_username     # Choose driver: a new player is asked for a name first
+tap 295 294 10; tap 310 240 12; shot 04_driver     # Not now, then Choose driver
+tap 1072 44 40; shot 05_garage       # Build kart
+adb shell input swipe 850 420 850 200 600; sleep 6; shot 05b_garage_scrolled
+tap 1072 44 25; shot 05c_track       # Choose track
+tap 1072 44 100; shot 06_race        # Race
 sleep 20; shot 07_race
 key 4 8; shot 08_back
 adb shell cmd thermalservice override-status 3; sleep 10; shot 09_hot
