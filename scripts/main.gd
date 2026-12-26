@@ -3266,8 +3266,9 @@ func _away_offer() -> void:
 	v.add_child(menu.label("Carry on?", menu.f_disp, 30.0, Color("#fff4dc")))
 	var what := "You were racing on %s when your device closed the game." % String(_map_info(id).get("name", id))
 	if not g.is_empty():
-		what = "Your device closed the game in the middle of the %s. Carry on with race %d of %d, %s, with your %d points." % [
-			Menu.CUPS[int(g["cup"])][0], int(g["race"]) + 1, (g["tracks"] as Array).size(), String(_map_info(id).get("name", id)), int((g["pts"] as Array)[int(s0.get("ri", 0))])]
+		var pt := int((g["pts"] as Array)[int(s0.get("ri", 0))])
+		what = "Your device closed the game in the middle of the %s. Carry on with race %d of %d, %s%s." % [Menu.CUPS[int(g["cup"])][0], int(g["race"]) + 1,
+			(g["tracks"] as Array).size(), String(_map_info(id).get("name", id)), "" if pt == 0 else ", with your %d point%s" % [pt, "" if pt == 1 else "s"]]
 	var t := menu.label(what, menu.f_med, 17.0, Color("#fff4dc"))
 	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	t.custom_minimum_size = Vector2(menu.z(470.0), 0)

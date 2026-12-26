@@ -871,6 +871,8 @@ func draw_kart(k: Kart, al: float, dt: float, racing: bool, paused: bool) -> voi
 	g.visible = not (k != me and k != me2 and _near_cam(x, y, 14.0)) and not k.elim
 	# blink for three seconds after a hit
 	tilt.visible = not (k.inv > 0.0 and k.spin <= 0.0 and racing and int(floor(time * 12.0)) % 2 == 1)
+	if v.has("cq") and not tilt.visible:
+		(v["cq"] as Node3D).visible = false   # (the soft dark patch under it blinks too: alone, it was a plain square on the road)
 	var f := minf(1.0, 8.0 * dt)
 	if k.trick_t > 0.0:
 		var u := clampf(1.0 - k.trick_t / Kart.TRICK_T, 0.0, 1.0)
