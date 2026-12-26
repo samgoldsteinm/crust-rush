@@ -2617,16 +2617,20 @@ var _dyn_map := ""
 var _dyn_n := 0
 var _dyn_low := 0
 var _dyn_t := 0.0
+var _dyn_was := 0.0     # the frame rate before the last step
+var _dyn_stop := false   # no more steps on this track
 
 
 func _auto_res(dt: float) -> void:
 	if _dyn_map != map_id:
 		_dyn_map = map_id
 		_dyn_low = 0
+		_dyn_was = 0.0
+		_dyn_stop = false
 		if _dyn < 1.0:
 			_dyn = 1.0
 			_apply_res()
-	if not Droid.on() or fps_cap != 0 or state != "race" or paused or _dyn < 0.75 or (gfx != null and gfx.running):
+	if not Droid.on() or fps_cap != 0 or state != "race" or paused or _dyn_stop or (gfx != null and gfx.running):
 		_dyn_low = 0
 		_dyn_t = 0.0
 		_dyn_n = 0
@@ -2641,7 +2645,16 @@ func _auto_res(dt: float) -> void:
 	_dyn_low = _dyn_low + 1 if f < 56.0 else 0
 	if _dyn_low >= 3:   # (six seconds in a row: not one slow moment)
 		_dyn_low = 0
+		if _dyn_was > 0.0 and f < _dyn_was * 1.04:
+			# the last step brought nothing: the processor is what's slow here, not the pixels, so the sharper picture comes back
+			_dyn = minf(1.0, _dyn + 0.1)
+			_dyn_stop = true
+			_apply_res()
+			print("ANDROID 3D view back to %d%%: smaller was no faster (race fps %.1f)" % [int(round(get_viewport().scaling_3d_scale * 100.0)), f])
+			return
+		_dyn_was = f
 		_dyn -= 0.1
+		_dyn_stop = _dyn < 0.65
 		_apply_res()
 		print("ANDROID 3D view a step smaller: %d%% (race fps %.1f)" % [int(round(get_viewport().scaling_3d_scale * 100.0)), f])
 
