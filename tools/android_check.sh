@@ -38,12 +38,25 @@ done
 if [ $ready = 0 ]; then shot 02_never_ready; stuck; logs; tail -40 shots/game.txt; echo "::error::the game never got to its menu"; exit 1; fi
 sleep 10; shot 02_home
 tap() { adb shell input tap "$1" "$2"; sleep "$3"; }   # (places on the 1200 x 540 screen)
+title() { adb exec-out screencap -p > /tmp/t.png; python3 -c "
+from PIL import Image
+print(' '.join('1' if p > 150 else '0' for p in Image.open('/tmp/t.png').convert('L').crop((90, 5, 520, 75)).resize((86, 14)).getdata()))"; }
+go() {   # taps the button in the top right corner and waits for the next screen (its title changes): the emulator is slow
+  local a b i; a=$(title); adb shell input tap 1072 44
+  for i in $(seq 40); do
+    sleep 5; b=$(title)
+    [ "$(python3 -c "import sys; a, b = sys.argv[1].split(), sys.argv[2].split(); print(sum(x != y for x, y in zip(a, b)) > 60)" "$a" "$b")" = True ] && break
+  done
+  echo "next screen after about $((i * 5)) s"; sleep 15
+}
 tap 310 240 12; shot 03_username     # Choose driver: a new player is asked for a name first
-tap 295 294 10; tap 310 240 12; shot 04_driver     # Not now, then Choose driver
-tap 1072 44 40; shot 05_garage       # Build kart
-adb shell input swipe 850 420 850 200 600; sleep 6; shot 05b_garage_scrolled
-tap 1072 44 25; shot 05c_track       # Choose track
-tap 1072 44 100; shot 06_race        # Race
+tap 295 294 10; tap 310 240 15; shot 04_driver     # Not now, then Choose driver
+go; shot 05_garage
+adb shell input swipe 850 420 850 200 600; sleep 12; shot 05b_garage_scrolled
+go; shot 05c_cup
+go                                   # Start Grand Prix
+for i in $(seq 40); do adb logcat -d -s godot | grep -q "track margherita" && break; sleep 5; done
+sleep 75; shot 06_race
 sleep 20; shot 07_race
 key 4 8; shot 08_back
 adb shell cmd thermalservice override-status 3; sleep 10; shot 09_hot

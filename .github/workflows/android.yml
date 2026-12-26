@@ -164,6 +164,7 @@ jobs:
           printf 'hw.ramSize=8192\nhw.cpu.ncore=4\ndisk.dataPartition.size=8G\n' >> "$ANDROID_AVD_HOME/t.avd/config.ini"
           emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu lavapipe -memory 8192 -cores 4 > emu.log 2>&1 &
           timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          pip3 install -q --break-system-packages pillow
           bash tools/android_check.sh CrustRush-emulator.apk
       - uses: actions/upload-artifact@v4
         if: always()
