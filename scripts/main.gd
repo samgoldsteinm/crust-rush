@@ -246,12 +246,14 @@ func _ready() -> void:
 	if boot != null:
 		boot.set_text("Rolling out the dough…")
 		boot.set_progress(0.25)
+		Droid.say("%s at %d ms" % ["track", Time.get_ticks_msec()])
 		await RenderingServer.frame_post_draw
 	if not load_map(map_id):
 		return
 	if boot != null:
 		boot.set_text("Adding the toppings…")
 		boot.set_progress(0.7)
+		Droid.say("%s at %d ms" % ["items", Time.get_ticks_msec()])
 		await RenderingServer.frame_post_draw
 	_load_items()
 	fx = Fx.new()

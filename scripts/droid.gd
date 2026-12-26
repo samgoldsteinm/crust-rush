@@ -46,3 +46,9 @@ static func leave() -> void:
 ## 2.6, which drew the race's display too small), so there it's worked out from the dots per inch
 static func scale() -> float:
 	return DisplayServer.screen_get_dpi() / 160.0 if on() else DisplayServer.screen_get_scale()
+
+
+## a line in Android's log on how starting up is going (tools/android_check.sh reads it)
+static func say(t: String) -> void:
+	if on():
+		print("ANDROID ", t)

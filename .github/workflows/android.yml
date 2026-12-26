@@ -36,6 +36,8 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup
           mkdir -p maps assets/hd/cc0 && touch maps/.gdignore
           base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          # a virtual screen and a software graphics card: Godot only gets the shaders ready at export when it is drawing
+          screen() { sudo apt-get update -qq && sudo apt-get install -y -qq mesa-vulkan-drivers xvfb > /dev/null; }
           godot() {
             curl -fsSL -o "$RUNNER_TEMP/godot.zip" "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
             unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot" && mv "$RUNNER_TEMP"/godot/Godot_v* "$RUNNER_TEMP/godot/godot"
@@ -59,7 +61,7 @@ jobs:
             unzip -q -o "$RUNNER_TEMP/webrtc.zip" -d .
             grep -i '^android' addons/webrtc_native/*.gdextension || { echo "::warning::the WebRTC add-on has no Android library: online play uses the relay"; rm -rf addons/webrtc_native; }
           }
-          pids=(); for f in godot templates tracks webrtc; do $f & pids+=($!); done
+          pids=(); for f in screen godot templates tracks webrtc; do $f & pids+=($!); done
           for p in "${pids[@]}"; do wait "$p"; done
           pip3 install -q --break-system-packages numpy pillow
           python3 tools/hd_ground.py maps || echo "::warning::ground maps not made"
@@ -78,10 +80,18 @@ jobs:
           echo "{\"build\": \"${GITHUB_SHA::8}\", \"date\": \"$(date -u +%Y-%m-%d)\"}" > assets/build.json
           sed -i "s/^version\/code=.*/version\/code=$GITHUB_RUN_NUMBER/" export_presets.cfg
           mkdir -p build/android
-          "$RUNNER_TEMP/godot/godot" --headless --path . --export-release "Android" build/android/phone.apk 2>&1 | tee export.log | tail -40
-          grep -iE 'bak' export.log | head -5 || echo "(no shader-baking lines)"
+          export_to() {
+            timeout 1200 xvfb-run -a -s "-screen 0 1280x720x24" "$RUNNER_TEMP/godot/godot" --path . --rendering-driver vulkan --rendering-method mobile --audio-driver Dummy \
+              --export-release "Android" "$1" > export.log 2>&1 || { tail -60 export.log; exit 1; }
+            grep -vE "ADDING|Storing File" export.log | tail -25
+          }
+          export_to build/android/phone.apk
+          n=$(find .godot -path '*shader_baker*' -type f | wc -l); echo "shaders made ready: $n files"
+          [ "$n" -gt 0 ] || echo "::warning::no shaders made ready: the first races will stutter"
           sed -i 's/^architectures\/arm64-v8a=true/architectures\/arm64-v8a=false/; s/^architectures\/x86_64=false/architectures\/x86_64=true/' export_presets.cfg
-          "$RUNNER_TEMP/godot/godot" --headless --path . --export-release "Android" build/android/emu.apk 2>&1 | tail -10
+          # (the emulator's graphics refuse frames sent through Google's frame pacing; phones keep it)
+          sed -i 's/^window\/vsync\/vsync_mode=1/window\/vsync\/vsync_mode=1\nwindow\/frame_pacing\/android\/enable_frame_pacing=false/' project.godot
+          export_to build/android/emu.apk
           ls -la build/android
 
       - name: Put the tracks in, align and sign
@@ -129,7 +139,11 @@ jobs:
     needs: apk
     if: always() && (needs.apk.result == 'success' || inputs.from_run != '')
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        gpu: [swiftshader_indirect, lavapipe]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -148,13 +162,13 @@ jobs:
           (yes || true) | sdkmanager --install emulator "$img" > /dev/null
           echo no | avdmanager create avd -n t -k "$img" -d pixel_7 --force
           printf 'hw.ramSize=8192\nhw.cpu.ncore=4\ndisk.dataPartition.size=8G\n' >> "$ANDROID_AVD_HOME/t.avd/config.ini"
-          emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 8192 -cores 4 > emu.log 2>&1 &
+          emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu ${{ matrix.gpu }} -memory 8192 -cores 4 > emu.log 2>&1 &
           timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
           bash tools/android_check.sh CrustRush-emulator.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: emulator-shots
+          name: emulator-shots-${{ matrix.gpu }}
           path: |
             shots
             emu.log
