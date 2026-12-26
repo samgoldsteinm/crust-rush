@@ -10,6 +10,11 @@ const HD_DIR := "res://assets/hd/"
 const CC0 := "res://assets/hd/cc0/"
 const NEAR := 950.0         # finished models up to here, the plain shapes beyond
 const CELL := 500.0         # props are batched by area, so that applies area by area
+## Android: smaller areas, the plain shapes from much nearer, and the plain shape casts the shadow (on the owner's tablet the trees took
+## 7 of a snowy track's 25 ms a frame, and their shadows 2 to 4 more: every needle drawn again for the shadow). An area's own trees are
+## the finished ones wherever in it the camera is. CR_DROIDTREES=1 shows it on a PC
+const NEAR_DROID := 380.0
+const CELL_DROID := 300.0
 
 static var _tex := {}
 static var _mats := {}
@@ -43,6 +48,10 @@ static func hd_kind(base: String) -> String:
 
 func build(data: Dictionary, lvl: int) -> Dictionary:
 	level = lvl
+	var light := Droid.on() or OS.get_environment("CR_DROIDTREES") == "1"
+	var near_to := NEAR_DROID if light else NEAR
+	var margin := 50.0 if light else 120.0
+	var cell := CELL_DROID if light else CELL
 	var stats := {"kinds": 0, "items": 0, "hd": 0}
 	var kinds: Dictionary = data.get("kinds", {})
 	var items: Dictionary = data.get("items", {})
@@ -68,7 +77,7 @@ func build(data: Dictionary, lvl: int) -> Dictionary:
 		var cells := {}
 		for i in xf.size():
 			var o: Vector3 = (xf[i] as Transform3D).origin
-			var ck := Vector2i(floori(o.x / CELL), floori(o.z / CELL))
+			var ck := Vector2i(floori(o.x / cell), floori(o.z / cell))
 			if not cells.has(ck):
 				cells[ck] = []
 			(cells[ck] as Array).append(i)
@@ -80,16 +89,21 @@ func build(data: Dictionary, lvl: int) -> Dictionary:
 			centre /= float(ids.size())
 			if hd != null:
 				var near := _mmi(hd, xf, list, ids, centre)
-				near.visibility_range_end = NEAR
-				near.visibility_range_end_margin = 120.0
+				near.visibility_range_end = near_to
+				near.visibility_range_end_margin = margin
 				near.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-				near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+				near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if light else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 				add_child(near)
+				if light:
+					var sh := _mmi(proto, xf, list, ids, centre)
+					sh.visibility_range_end = near_to
+					sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+					add_child(sh)
 				if OS.get_environment("CR_NOFAR") == "1":
 					continue
 				var far := _mmi(proto, xf, list, ids, centre)
-				far.visibility_range_begin = NEAR
-				far.visibility_range_begin_margin = 120.0
+				far.visibility_range_begin = near_to
+				far.visibility_range_begin_margin = margin
 				far.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 				far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				add_child(far)
