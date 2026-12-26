@@ -294,6 +294,7 @@ func _ready() -> void:
 		_start_race({})
 	else:
 		_to_menu("")
+		_away_offer()
 	if boot_layer != null:
 		set_process(true)
 		set_physics_process(true)
@@ -3210,7 +3211,101 @@ var _back_at := -1000
 
 
 ## Android's Back: Esc everywhere (closes a pop-up, goes back a screen, pauses the race); on the home screen it leaves the game
+## A phone may close the game while another app is in front (the owner's tablet does so within seconds when it is short of memory).
+## Leaving in the middle of a cup or a race is written down, and the next start offers to carry on; coming back in the ordinary way
+## throws the note away
+const AWAY := "user://away.cfg"
+
+
+func _away_save() -> void:
+	if race == null or auto_drive or net_role != "" or web.role != "" or race.sb != null or int(sel.get("players", 1)) != 1 or (gfx != null and gfx.running) \
+			or not (state in ["race", "countdown", "results"]):
+		return
+	var cf := ConfigFile.new()
+	if not gp.is_empty():
+		var i := int(gp["race"]) + (1 if bool(gp.get("scored", false)) else 0)
+		if i >= (gp["tracks"] as Array).size():
+			return
+		var g := gp.duplicate(true)
+		g["race"] = i
+		g["scored"] = false
+		cf.set_value("away", "gp", g)
+		cf.set_value("away", "map", String(g["tracks"][i]))
+	elif state != "results" and String(sel.get("mode", "")) in ["single", "lss"]:
+		cf.set_value("away", "map", map_id)
+	else:
+		return
+	cf.set_value("away", "sel", sel)
+	cf.set_value("away", "at", int(Time.get_unix_time_from_system()))
+	cf.save(AWAY)
+
+
+func _away_forget() -> void:
+	if FileAccess.file_exists(AWAY):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(AWAY))
+
+
+func _away_offer() -> void:
+	var cf := ConfigFile.new()
+	if not FileAccess.file_exists(AWAY) or cf.load(AWAY) != OK:
+		return
+	_away_forget()
+	var id := String(cf.get_value("away", "map", ""))
+	var g: Dictionary = cf.get_value("away", "gp", {})
+	var s0: Dictionary = cf.get_value("away", "sel", {})
+	if absf(Time.get_unix_time_from_system() - float(cf.get_value("away", "at", 0))) > 6.0 * 3600.0 or _map_info(id).is_empty() or s0.is_empty():
+		return
+	var dim := ColorRect.new()
+	dim.color = Color(0.05, 0.025, 0.02, 0.92)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.z_index = 60
+	menu.add_child(dim)
+	away_ui = dim
+	var v := _sheet(dim, 480.0)
+	v.add_child(menu.label("Carry on?", menu.f_disp, 30.0, Color("#fff4dc")))
+	var what := "You were racing on %s when your device closed the game." % String(_map_info(id).get("name", id))
+	if not g.is_empty():
+		what = "Your device closed the game in the middle of the %s. Carry on with race %d of %d, %s, with your %d points." % [
+			Menu.CUPS[int(g["cup"])][0], int(g["race"]) + 1, (g["tracks"] as Array).size(), String(_map_info(id).get("name", id)), int((g["pts"] as Array)[int(s0.get("ri", 0))])]
+	var t := menu.label(what, menu.f_med, 17.0, Color("#fff4dc"))
+	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	t.custom_minimum_size = Vector2(menu.z(470.0), 0)
+	v.add_child(t)
+	var row := menu.hbox(10)
+	var yes := menu.button("Carry on" if not g.is_empty() else "Race again", "cta", 19.0, Vector4(14, 12, 14, 12))
+	var no := menu.button("No thanks", "ghost", 19.0, Vector4(14, 12, 14, 12))
+	yes.pressed.connect(func():
+		_away_close()
+		sel.merge(s0, true)
+		_new_cpu_builds()
+		gp = g
+		menu.close_modal()
+		menu.visible = false
+		while _preview_busy:
+			await get_tree().process_frame
+		await _race_on(id))
+	no.pressed.connect(_away_close)
+	row.add_child(yes)
+	row.add_child(no)
+	v.add_child(row)
+	yes.grab_focus.call_deferred()
+
+
+var away_ui: Control = null
+
+
+func _away_close() -> void:
+	if away_ui != null:
+		away_ui.queue_free()
+		away_ui = null
+
+
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		_away_save()
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		_away_forget()
 	if what == NOTIFICATION_APPLICATION_RESUMED and Droid.on():
 		Droid.fit_drawing(get_viewport())
 	# leaving for another app in the middle of a race pauses it: coming back, the kart was off again at once. (Not on line: the
