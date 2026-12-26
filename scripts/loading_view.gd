@@ -124,7 +124,7 @@ func _u() -> float:
 	var e := OS.get_environment("CR_DPR")
 	if OS.has_feature("mobile") or e != "":
 		var ws := Vector2(DisplayServer.window_get_size())
-		var dpr := float(e) if e != "" else DisplayServer.screen_get_scale()
+		var dpr := float(e) if e != "" else Droid.scale()
 		if ws.x > 1.0 and dpr > 0.0 and size.x > 1.0:
 			return dpr * size.x / ws.x
 	return size.y / 720.0 if size.y > 1.0 else 1.0

@@ -180,7 +180,7 @@ static func phone_tier() -> int:
 	if fam >= 14 and gb >= 3.5:
 		return 1
 	if fam == 0 and gb >= 7.0:     # (not an iPhone: an iPad or an Android phone, by its memory)
-		return 2 if gb >= 11.0 else 1
+		return 2 if gb >= 11.0 and not Droid.on() else 1   # (Android: a lot of memory doesn't mean fast graphics, so 75% and no more to start)
 	return 0
 
 
@@ -290,6 +290,8 @@ func _ready() -> void:
 		await RenderingServer.frame_post_draw
 		await RenderingServer.frame_post_draw
 		boot_layer.queue_free()
+		if Droid.on():
+			print("ANDROID READY: %d tracks, tier %d, scale %.2f, %s, safe %s, heat %d" % [maps.size(), phone_tier(), Droid.scale(), DisplayServer.window_get_size(), DisplayServer.get_display_safe_area(), Droid.heat()])   # (tools/android_check.sh waits for this)
 
 
 # ---------------------------------------------------------------- world
@@ -307,18 +309,25 @@ static func maps_dirs() -> Array:
 	if e != "":
 		out.append(e)
 	out.append(OS.get_executable_path().get_base_dir().path_join("maps"))
-	out.append(ProjectSettings.globalize_path("res://maps"))
+	out.append("res://maps" if Droid.on() else ProjectSettings.globalize_path("res://maps"))   # (Android: inside the app, tools/android_pack.py)
 	return out
+
+
+## the track folders in a maps folder. Android can't list the files inside an app, so they come with a list
+static func _map_subs(d: String) -> Array:
+	var lp := d.path_join("list.json")
+	if d.begins_with("res://") and FileAccess.file_exists(lp):
+		var j = JSON.parse_string(FileAccess.get_file_as_string(lp))
+		return j if j is Array else []
+	var da := DirAccess.open(d)
+	return Array(da.get_directories()) if da != null else []
 
 
 func scan_maps() -> void:
 	maps.clear()
 	var seen := {}
 	for d in maps_dirs():
-		var da := DirAccess.open(d)
-		if da == null:
-			continue
-		for sub in da.get_directories():
+		for sub in _map_subs(String(d)):
 			var dir: String = String(d).path_join(sub)
 			if seen.has(sub) or not FileAccess.file_exists(dir.path_join(sub + ".json")) or not FileAccess.file_exists(dir.path_join(sub + ".gltf")):
 				continue
@@ -1920,8 +1929,8 @@ func _sb_cam(k: Kart, rx: float, ry: float, rz: float) -> void:
 
 ## a glTF file from disk (the tracks exported from the web game), or the built-in copy
 func _load_gltf(path: String) -> Node3D:
-	if path.begins_with("res://"):
-		var ps: PackedScene = load(path) if ResourceLoader.exists(path) else null
+	if path.begins_with("res://") and ResourceLoader.exists(path):   # (the built-in track; Android's tracks are plain files in there)
+		var ps: PackedScene = load(path)
 		return ps.instantiate() as Node3D if ps != null else null
 	if not FileAccess.file_exists(path):
 		return null
@@ -2592,7 +2601,7 @@ func _auto_fps(dt: float) -> void:
 			_auto60 = false
 			_apply_fps()
 		return
-	var th := int(OS.get_environment("CR_THERMAL")) if OS.get_environment("CR_THERMAL") != "" else 0
+	var th := int(OS.get_environment("CR_THERMAL")) if OS.get_environment("CR_THERMAL") != "" else Droid.heat()
 	_fps_hist_t += dt
 	if _fps_hist_t >= 1.0:
 		_fps_hist_t = 0.0
@@ -2612,7 +2621,7 @@ func _auto_fps(dt: float) -> void:
 			why = "hot"
 		elif th >= 1 and avg < 100.0:
 			why = "warm"
-		elif avg < 75.0:
+		elif avg < 75.0 and not (Droid.on() and DisplayServer.screen_get_refresh_rate() < 75.0):   # (many Android screens are 60 Hz)
 			why = "slow"
 		if why != "":
 			_auto60 = true
@@ -2635,7 +2644,7 @@ func _fps_note() -> String:
 	var now := ""
 	if fps_cap == 0 and _auto60:
 		now = " Now at 60: " + {"hot": "the phone is hot.", "warm": "the phone is warm and races were slipping below 100.", "slow": "races couldn't hold more than 75."}.get(_auto60_why, "")
-	return "Auto runs at the screen's 120 and drops to 60 when the phone warms up or a race can't keep up, which keeps it cooler and steadier." + now
+	return "Auto runs at the screen's " + ("full rate" if Droid.on() else "120") + " and drops to 60 when the phone warms up or a race can't keep up, which keeps it cooler and steadier." + now
 
 
 func _toggle_res() -> void:
@@ -3124,6 +3133,21 @@ func _sb_shop_done() -> void:
 func _pause_settings() -> void:
 	menu.visible = true
 	menu.show_modal("set")
+
+
+## Android's Back: Esc everywhere (closes a pop-up, goes back a screen, pauses the race); on the home screen it leaves the game
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_WM_GO_BACK_REQUEST:
+		return
+	if menu != null and menu.visible and menu.cur == "home" and menu.modal == null:
+		Droid.leave()
+		return
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = KEY_ESCAPE
+		e.physical_keycode = KEY_ESCAPE
+		e.pressed = down
+		Input.parse_input_event(e)
 
 
 func _quit() -> void:

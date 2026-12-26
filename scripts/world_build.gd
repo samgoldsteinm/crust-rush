@@ -284,8 +284,8 @@ static func lod_tree(root: Node, what := "") -> void:
 
 ## a glTF file from disk (main.gd _load_gltf, without its reading back of every texture: see MipExt)
 func _gltf(path: String) -> Node3D:
-	if path.begins_with("res://"):
-		var ps: PackedScene = load(path) if ResourceLoader.exists(path) else null
+	if path.begins_with("res://") and ResourceLoader.exists(path):   # (the built-in track; Android's tracks are plain files in there)
+		var ps: PackedScene = load(path)
 		return ps.instantiate() as Node3D if ps != null else null
 	if not FileAccess.file_exists(path):
 		return null

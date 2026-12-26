@@ -1124,7 +1124,7 @@ func _home() -> Control:
 		col.add_child(mp)
 	default_focus = cta
 	# which build this is, small in the corner, so an old copy is easy to spot
-	var bi := "" if OS.has_feature("mobile") else build_info()   # (not on the phone: TestFlight shows the build)
+	var bi := "" if OS.has_feature("ios") else build_info()   # (not on the iPhone: TestFlight shows the build)
 	if bi != "":
 		var stamp := label(bi, f_med, 10.0, Color(1, 0.957, 0.863, 0.35))
 		stamp.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -1208,7 +1208,7 @@ static func build_info() -> String:
 	var d = JSON.parse_string(t) if t != "" else null
 	if not (d is Dictionary):
 		return ""
-	return "%s build %s · %s" % ["iPhone" if OS.has_feature("ios") else "PC", String(d.get("build", "?")), String(d.get("date", ""))]
+	return "%s build %s · %s" % ["iPhone" if OS.has_feature("ios") else ("Android" if Droid.on() else "PC"), String(d.get("build", "?")), String(d.get("date", ""))]
 
 
 func _driver(p2 := false) -> Control:
@@ -3379,7 +3379,7 @@ static func _mob() -> bool:
 static func _garage_px() -> float:
 	if not OS.has_feature("mobile"):
 		return 1.0
-	return minf(1.0, 2.0 / maxf(1.0, DisplayServer.screen_get_scale()))
+	return minf(1.0, 2.0 / maxf(1.0, Droid.scale()))
 
 
 func _px_scale() -> float:
@@ -3832,7 +3832,7 @@ func _achievements() -> Control:
 		var nd := Ach.need(a)
 		var val := float(nd) if Ach.cheat else minf(Ach.value(a), float(nd))
 		var bar := _Bar.new()
-		bar.f = val / maxf(1.0, float(nd))
+		bar.f = 1.0 if Ach.cheat or (Ach.d["u"] as Dictionary).has(String(a[0])) else val / maxf(1.0, float(nd))   # (won before its count was kept: still a full bar)
 		bar.custom_minimum_size = Vector2(0, z(7))
 		body.add_child(bar)
 		var shown := ("%d:%02d" % [int(val) / 60, int(val) % 60]) if String(a[3]) == "glide" else str(int(val))

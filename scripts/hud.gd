@@ -264,7 +264,7 @@ func tick(dt: float) -> void:
 	var dpr_env := OS.get_environment("CR_DPR")
 	if OS.has_feature("mobile") or dpr_env != "":
 		var ws := Vector2(DisplayServer.window_get_size())
-		var dpr := float(dpr_env) if dpr_env != "" else DisplayServer.screen_get_scale()
+		var dpr := float(dpr_env) if dpr_env != "" else Droid.scale()
 		if ws.x > 1.0 and dpr > 0.0:
 			s = clampf(dpr * vs.x / ws.x, 0.5, 4.0)
 	W = vs.x / s

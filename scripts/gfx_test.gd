@@ -415,7 +415,7 @@ func _costs_panel(v: VBoxContainer) -> Control:
 			g.add_child(M.label("%.1f ms" % float(r["saves_ms"]), M.f_semi, 14.0, Color("#f7c948")))
 	sc.add_child(g)
 	v.add_child(sc)
-	var where := "Results saved: Files app > On My iPhone > Crust Rush > " + String(last["file"]).get_file() if String(last["file"]) != "" else "The results file could not be saved; use Copy results."
+	var where := "Results saved: %s > " % ("Files app > Documents" if Droid.on() else "Files app > On My iPhone > Crust Rush") + String(last["file"]).get_file() if String(last["file"]) != "" else "The results file could not be saved; use Copy results."
 	if not OS.has_feature("mobile") and String(last["file"]) != "":
 		where = "Results saved: " + String(last["file"])
 	v.add_child(M.para(where + " Send it to Claude.", 13.0, Color("#c2a58c"), 600.0))
@@ -522,7 +522,7 @@ func _report(rows: Array, pick: int, stopped: bool, map0: String, secs: float) -
 		"ram_gb": snappedf(float(OS.get_memory_info().get("physical", 0)) / 1073741824.0, 0.1),
 		"screen": "%dx%d @ %d Hz" % [DisplayServer.screen_get_size().x, DisplayServer.screen_get_size().y, int(DisplayServer.screen_get_refresh_rate())],
 		"window": "%dx%d" % [DisplayServer.window_get_size().x, DisplayServer.window_get_size().y],
-		"scale": DisplayServer.screen_get_scale(),
+		"scale": Droid.scale(),
 		"phone_tier": main.phone_tier(),
 	}
 	var build := Menu.build_info()
@@ -655,7 +655,7 @@ func results_panel() -> Control:
 		g.add_child(M.label("%.1f ms" % float(r["ms_p50"]), M.f_semi, 14.0, col))   # (Metal gives no graphics-chip time)
 		g.add_child(M.label("✓ picked" if i == pick else "", M.f_bold, 13.0, Color("#7fe07a")))
 	v.add_child(g)
-	var where := "Results saved: Files app > On My iPhone > Crust Rush > " + String(last["file"]).get_file() if String(last["file"]) != "" else "The results file could not be saved; use Copy results."
+	var where := "Results saved: %s > " % ("Files app > Documents" if Droid.on() else "Files app > On My iPhone > Crust Rush") + String(last["file"]).get_file() if String(last["file"]) != "" else "The results file could not be saved; use Copy results."
 	if not OS.has_feature("mobile") and String(last["file"]) != "":
 		where = "Results saved: " + String(last["file"])
 	v.add_child(M.para(where + " Send it to Claude to tune the game for your phone.", 13.0, Color("#c2a58c"), 600.0))
@@ -712,7 +712,7 @@ func _maps_panel(v: VBoxContainer) -> Control:
 		g.add_child(M.label("%.1f ms" % float(r["ms_p50"]), M.f_semi, 14.0, col))
 	sc.add_child(g)
 	v.add_child(sc)
-	var where := "Results saved: Files app > On My iPhone > Crust Rush > " + String(last["file"]).get_file() if String(last["file"]) != "" else "The results file could not be saved; use Copy results."
+	var where := "Results saved: %s > " % ("Files app > Documents" if Droid.on() else "Files app > On My iPhone > Crust Rush") + String(last["file"]).get_file() if String(last["file"]) != "" else "The results file could not be saved; use Copy results."
 	if not OS.has_feature("mobile") and String(last["file"]) != "":
 		where = "Results saved: " + String(last["file"])
 	v.add_child(M.para(where + " Send it to Claude to fix the slow maps.", 13.0, Color("#c2a58c"), 600.0))
