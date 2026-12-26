@@ -50,13 +50,29 @@ if [ $ready = 0 ]; then
   fi
 fi
 if [ $ready = 0 ]; then shot 02_never_ready; stuck; logs; tail -40 shots/game.txt; echo "::error::the game never got to its menu"; exit 1; fi
-sleep 10; shot 02_home
+# loading takes this emulator minutes (it draws in software), and Android may ask whether to close the game: the taps below
+# would press "Close app" (2026-12-26). Wait is pressed instead
+patience() {
+  local i at
+  for i in 1 2 3; do
+    adb shell dumpsys window | grep -q "mCurrentFocus.*Application Not Responding" || return 0
+    adb shell uiautomator dump /sdcard/w.xml > /dev/null 2>&1
+    at=$(adb shell cat /sdcard/w.xml | python3 -c "
+import re, sys
+m = re.search(r'text=\"Wait\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', sys.stdin.read())
+print((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if m else print('')")
+    echo "::warning::Android asked whether to close the slow game: Wait at $at"
+    [ -n "$at" ] && adb shell input tap $at
+    sleep 8
+  done
+}
+sleep 10; patience; shot 02_home
 tap() { adb shell input tap "$1" "$2"; sleep "$3"; }   # (places on the 1200 x 540 screen)
 title() { adb exec-out screencap -p > /tmp/t.png; python3 -c "
 from PIL import Image
 print(' '.join('1' if p > 150 else '0' for p in Image.open('/tmp/t.png').convert('L').crop((90, 5, 520, 75)).resize((86, 14)).getdata()))"; }
 go() {   # taps the button in the top right corner and waits for the next screen (its title changes): the emulator is slow
-  local a b i; a=$(title); adb shell input tap 1072 56
+  local a b i; patience; a=$(title); adb shell input tap 1072 56
   for i in $(seq 40); do
     sleep 5; b=$(title)
     [ "$(python3 -c "import sys; a, b = sys.argv[1].split(), sys.argv[2].split(); print(sum(x != y for x, y in zip(a, b)) > 60)" "$a" "$b")" = True ] && break
