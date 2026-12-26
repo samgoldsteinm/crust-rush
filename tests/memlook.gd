@@ -2,6 +2,9 @@ extends Node
 ## What fills the memory: CR_MAP=<map>. Prints the engine's own memory and the graphics card's at the home screen and on the track,
 ## and the biggest textures (grouped by size and format), as on a phone with CR_PHONE_MENU=1.
 var main: Node
+var _shaders := {}
+var _shown := {}
+var _plain := StandardMaterial3D.new()
 
 
 func _mb(x: float) -> String:
@@ -43,6 +46,10 @@ func _ready() -> void:
 	add_child(main)
 	await get_tree().create_timer(12.0).timeout
 	_say("after loading, state %s map %s" % [main.state, main.map_id if "map_id" in main else "?"])
+	if OS.get_environment("SHOW") == "1":
+		print("SHADERS %d kinds" % _shaders.size())
+		for r in _shown:
+			print("  S x%d %s" % [_shaders[r], _shown[r]])
 	get_tree().quit()
 
 
@@ -68,6 +75,22 @@ func _textures(root: Node, seen: Dictionary) -> Array:
 		seen[o.get_instance_id()] = true
 		if o is Texture2D:
 			out.append(o)
+		if o is BaseMaterial3D:
+			var bm := o as BaseMaterial3D
+			var f := []
+			for p in bm.get_property_list():
+				if (int(p["usage"]) & PROPERTY_USAGE_STORAGE) and p["type"] in [TYPE_BOOL, TYPE_INT] and bm.get(p["name"]) != _plain.get(p["name"]):
+					f.append("%s=%s" % [p["name"], bm.get(p["name"])])
+			for t2 in ["albedo_texture", "normal_texture", "roughness_texture", "metallic_texture", "emission_texture", "ao_texture"]:
+				if bm.get(t2) != null:
+					f.append(t2.get_slice("_", 0) + "_tex")
+			var sr = ", ".join(f)
+			_shaders[sr] = int(_shaders.get(sr, 0)) + 1
+			_shown[sr] = sr
+		elif o is ShaderMaterial and (o as ShaderMaterial).shader != null:
+			var sr2 := (o as ShaderMaterial).shader.get_rid()
+			_shaders[sr2] = int(_shaders.get(sr2, 0)) + 1
+			_shown[sr2] = (o as ShaderMaterial).shader.resource_path + (" (code %d)" % (o as ShaderMaterial).shader.code.hash() if (o as ShaderMaterial).shader.resource_path == "" else "")
 		if o is Node:
 			todo.append_array((o as Node).get_children())
 		if o is MeshInstance3D and (o as MeshInstance3D).mesh != null:
