@@ -3,7 +3,15 @@
 # (Lose the key and the app can't be updated any more, only removed and installed again.)
 param([string]$Dir = "E:\crust-rush-key", [string]$Repo = "samgoldsteinm/crust-rush", [switch]$NoUpload)
 $ErrorActionPreference = "Stop"
-$ssl = @("C:\Program Files\Git\mingw64\bin\openssl.exe", "C:\Program Files\Git\usr\bin\openssl.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+$ssl = $null
+$g = Get-Command git -ErrorAction SilentlyContinue
+if ($g) {
+    $d = Split-Path $g.Source
+    while ($d -and -not $ssl) {
+        foreach ($t in "mingw64\bin\openssl.exe", "usr\bin\openssl.exe") { $q = Join-Path $d $t; if (-not $ssl -and (Test-Path $q)) { $ssl = $q } }
+        $d = Split-Path $d
+    }
+}
 if (-not $ssl) { throw "openssl (part of Git for Windows) was not found" }
 $p12 = Join-Path $Dir "crust-rush.p12"
 $pwf = Join-Path $Dir "password.txt"
