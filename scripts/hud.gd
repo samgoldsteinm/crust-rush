@@ -366,62 +366,93 @@ func _p(v: Vector2) -> Vector2:
 
 
 func _rbox(x: float, y: float, w: float, h: float, bg: Color, border: Color, bw: float, r: float, shadow := 0.0, shadow_col := Color(0, 0, 0, 0.3), rb := -1.0) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(int(round(bw * s)))
-	sb.corner_radius_top_left = int(r * s)
-	sb.corner_radius_top_right = int(r * s)
-	var r2 := r if rb < 0.0 else rb
-	sb.corner_radius_bottom_left = int(r2 * s)
-	sb.corner_radius_bottom_right = int(r2 * s)
-	sb.anti_aliasing = true
-	if shadow > 0.0:
-		sb.shadow_color = shadow_col
-		sb.shadow_size = int(shadow * s)
-		sb.shadow_offset = Vector2(0, shadow * 0.4 * s)
+	var key := [bg, border, bw, r, shadow, shadow_col, rb, s].hash()
+	var sb: StyleBoxFlat = _boxes.get(key)
+	if sb == null:
+		sb = StyleBoxFlat.new()
+		sb.bg_color = bg
+		sb.border_color = border
+		sb.set_border_width_all(int(round(bw * s)))
+		sb.corner_radius_top_left = int(r * s)
+		sb.corner_radius_top_right = int(r * s)
+		var r2 := r if rb < 0.0 else rb
+		sb.corner_radius_bottom_left = int(r2 * s)
+		sb.corner_radius_bottom_right = int(r2 * s)
+		sb.anti_aliasing = true
+		if shadow > 0.0:
+			sb.shadow_color = shadow_col
+			sb.shadow_size = int(shadow * s)
+			sb.shadow_offset = Vector2(0, shadow * 0.4 * s)
+		_keep(_boxes, key, sb)
 	draw_style_box(sb, Rect2(_p(Vector2(x, y)), Vector2(w, h) * s))
 
 
-## a CSS linear-gradient(180deg, ...) box with rounded corners, drawn as thin horizontal slices
+## a CSS linear-gradient(180deg, ...) box with rounded corners
 ## stops: [[offset 0..1, Color], ...]; rt/rb: top and bottom corner radii (CSS px)
 func _vgrad(x: float, y: float, w: float, h: float, rt: float, rb: float, stops: Array) -> void:
-	var rows := maxi(2, int(ceil(h * s)))
-	var dy := h / rows
-	for i in rows:
-		var yy := y + i * dy
-		var f := (i + 0.5) / rows
-		var col: Color = stops[0][1]
-		for j in range(1, stops.size()):
-			var a: Array = stops[j - 1]
-			var b: Array = stops[j]
-			if f <= float(b[0]):
-				col = (a[1] as Color).lerp(b[1], clampf((f - float(a[0])) / maxf(1e-4, float(b[0]) - float(a[0])), 0.0, 1.0))
-				break
-			col = b[1]
-		# the inset of the rounded corners at this row
-		var ins := 0.0
-		var ym := yy + dy * 0.5 - y
-		if ym < rt:
-			var d := rt - ym
-			ins = rt - sqrt(maxf(0.0, rt * rt - d * d))
-		elif ym > h - rb:
-			var d2 := ym - (h - rb)
-			ins = rb - sqrt(maxf(0.0, rb * rb - d2 * d2))
-		draw_rect(Rect2(_p(Vector2(x + ins, yy)), Vector2(w - 2.0 * ins, dy + 0.02) * s), col)
+	var key := [w, h, rt, rb, stops, s].hash()
+	var g: Array = _grads.get(key, [])
+	if g.is_empty():
+		# the heights where the colour or the edge turns; between them both run straight
+		var ys := {0.0: true, h: true}
+		for st in stops:
+			ys[clampf(float(st[0]) * h, 0.0, h)] = true
+		for i in 9:
+			var q := 1.0 - cos(PI * 0.5 * i / 8.0)
+			if rt > 0.0:
+				ys[minf(rt * q, h)] = true
+			if rb > 0.0:
+				ys[maxf(h - rb * q, 0.0)] = true
+		var yl: Array = ys.keys()
+		yl.sort()
+		var pts := PackedVector2Array()
+		var cols := PackedColorArray()
+		var idx := PackedInt32Array()
+		for yy in yl:
+			var f := float(yy) / h
+			var col: Color = stops[0][1]
+			for j in range(1, stops.size()):
+				var a: Array = stops[j - 1]
+				var b: Array = stops[j]
+				if f <= float(b[0]):
+					col = (a[1] as Color).lerp(b[1], clampf((f - float(a[0])) / maxf(1e-4, float(b[0]) - float(a[0])), 0.0, 1.0))
+					break
+				col = b[1]
+			# the inset of the rounded corners at this height
+			var ins := 0.0
+			if yy < rt:
+				var d: float = rt - yy
+				ins = rt - sqrt(maxf(0.0, rt * rt - d * d))
+			elif yy > h - rb:
+				var d2: float = yy - (h - rb)
+				ins = rb - sqrt(maxf(0.0, rb * rb - d2 * d2))
+			pts.append(Vector2(ins, yy) * s)
+			pts.append(Vector2(w - ins, yy) * s)
+			cols.append(col)
+			cols.append(col)
+			var n := pts.size()
+			if n > 2:
+				idx.append_array([n - 4, n - 3, n - 2, n - 3, n - 1, n - 2])
+		g = [idx, pts, cols]
+		_keep(_grads, key, g)
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), g[0], Transform2D(0.0, _p(Vector2(x, y))) * (g[1] as PackedVector2Array), g[2])
 
 
 ## just the border (and outer shadow) of a rounded box
 func _rborder(x: float, y: float, w: float, h: float, border: Color, bw: float, rt: float, rb: float) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.draw_center = false
-	sb.border_color = border
-	sb.set_border_width_all(maxi(1, int(round(bw * s))))
-	sb.corner_radius_top_left = int(rt * s)
-	sb.corner_radius_top_right = int(rt * s)
-	sb.corner_radius_bottom_left = int(rb * s)
-	sb.corner_radius_bottom_right = int(rb * s)
-	sb.anti_aliasing = true
+	var key := [border, bw, rt, rb, s].hash()
+	var sb: StyleBoxFlat = _boxes.get(key)
+	if sb == null:
+		sb = StyleBoxFlat.new()
+		sb.draw_center = false
+		sb.border_color = border
+		sb.set_border_width_all(maxi(1, int(round(bw * s))))
+		sb.corner_radius_top_left = int(rt * s)
+		sb.corner_radius_top_right = int(rt * s)
+		sb.corner_radius_bottom_left = int(rb * s)
+		sb.corner_radius_bottom_right = int(rb * s)
+		sb.anti_aliasing = true
+		_keep(_boxes, key, sb)
 	draw_style_box(sb, Rect2(_p(Vector2(x, y)), Vector2(w, h) * s))
 
 
@@ -1002,25 +1033,65 @@ static func _bg_src(tex: Texture2D, k: float, py: float) -> Rect2:
 
 ## a soft drop shadow under a round button (the web's box-shadow 0 <off>px <blur>px): rings fading out, no hard edge
 func _soft_shadow(c: Vector2, r: float, off: float, blur: float, a: float) -> void:
-	var n := 10
-	for i in n:
-		var f := float(i) / float(n - 1)
-		draw_circle(_p(c + Vector2(0, off)), (r - blur * 0.35 + blur * 1.1 * f) * s, Color(0, 0, 0, a / float(n) * 1.6 * (1.0 - f * 0.5)), true, -1.0, true)
+	# ten rings on top of each other, as one round picture made once: how dark each distance from the middle ends up
+	var most := r + blur * 0.75
+	var key := [snappedf(blur / r, 0.02), a].hash()
+	var tex: GradientTexture2D = _shades.get(key)
+	if tex == null:
+		var n := 10
+		var at := PackedFloat32Array()
+		var cols := PackedColorArray()
+		for k in n:
+			var clear := 1.0
+			for i in range(k, n):
+				clear *= 1.0 - a / float(n) * 1.6 * (1.0 - float(i) / float(n - 1) * 0.5)
+			at.append(clampf((r - blur * 0.35 + blur * 1.1 * (k - 0.5) / float(n - 1)) / most, 0.0, 0.99))
+			cols.append(Color(0, 0, 0, 1.0 - clear))
+		at.append(1.0)
+		cols.append(Color(0, 0, 0, 0))
+		var gr := Gradient.new()
+		gr.offsets = at
+		gr.colors = cols
+		tex = GradientTexture2D.new()
+		tex.gradient = gr
+		tex.fill = GradientTexture2D.FILL_RADIAL
+		tex.fill_from = Vector2(0.5, 0.5)
+		tex.fill_to = Vector2(1.0, 0.5)
+		tex.width = 192
+		tex.height = 192
+		_keep(_shades, key, tex)
+	draw_texture_rect(tex, Rect2(_p(c + Vector2(-most, off - most)), Vector2(most, most) * 2.0 * s), false)
 
 
 ## a portrait cut to a circle (the web's border-radius: 50% with a background image)
 func _disc_tex(tex: Texture2D, c: Vector2, r: float, src: Rect2) -> void:
-	var n := 40
-	var pts := PackedVector2Array()
-	var uvs := PackedVector2Array()
-	var tw := float(tex.get_width())
-	var th := float(tex.get_height())
-	for i in n:
-		var a := TAU * i / n
-		var d := Vector2(cos(a), sin(a))
-		pts.append(_p(c + d * r))
-		uvs.append(Vector2((src.position.x + (0.5 + 0.5 * d.x) * src.size.x) / tw, (src.position.y + (0.5 + 0.5 * d.y) * src.size.y) / th))
-	draw_polygon(pts, PackedColorArray([Color.WHITE]), uvs, tex)
+	if _disc_pts.is_empty():
+		var n := 40
+		for i in n:
+			var a := TAU * i / n
+			_disc_pts.append(Vector2(cos(a), sin(a)))
+			if i > 1:
+				_disc_idx.append_array([0, i - 1, i])
+	var tz := Vector2(tex.get_width(), tex.get_height())
+	var uv := Transform2D(0.0, src.size * 0.5 / tz, 0.0, (src.position + src.size * 0.5) / tz) * _disc_pts
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _disc_idx, Transform2D(0.0, Vector2(r, r) * s, 0.0, _p(c)) * _disc_pts, _DISC_COL, uv, PackedInt32Array(), PackedFloat32Array(), tex.get_rid())
+
+
+## shapes and soft shadows that look the same every frame are made once and kept (2026-12-26: making them anew took 2 of the 5 ms
+## the game's own code needs a frame on a fast PC, and several times that on the owner's Android tablet)
+var _boxes := {}
+var _grads := {}
+var _shades := {}
+static var _disc_pts := PackedVector2Array()
+static var _disc_idx := PackedInt32Array()
+static var _drift_pts: Array = []
+static var _DISC_COL := PackedColorArray([Color.WHITE])
+
+
+func _keep(d: Dictionary, key: int, v: Variant) -> void:
+	if d.size() > 300:   # (a colour that pulses makes a new one every frame)
+		d.clear()
+	d[key] = v
 
 
 func _draw_pause() -> void:
@@ -1221,11 +1292,13 @@ func _draw_gauge(btn: float) -> void:
 	if ga > 0.005:
 		var n := 32
 		var boost := me.boost > 0.0
-		for i in n:
-			var f0 := float(i) / n * ga
-			var f1 := float(i + 1) / n * ga
-			var col := Color("#9ae8ff") if boost else _gauge_col(f0 + (f1 - f0) * 0.5)
-			draw_arc(_p(c), 46.0 * k * s, a0 + sweep * f0, a0 + sweep * f1 + 0.01, 3, col, 7.0 * k * s, true)
+		var pts := PackedVector2Array()
+		var cols := PackedColorArray()
+		for i in n + 1:
+			var f := float(i) / n * ga
+			pts.append(_p(c) + Vector2.from_angle(a0 + sweep * f) * 46.0 * k * s)
+			cols.append(Color("#9ae8ff") if boost else _gauge_col(f))
+		draw_polyline_colors(pts, cols, 7.0 * k * s, true)
 		draw_circle(_p(c + Vector2(cos(a0), sin(a0)) * 46.0 * k), 3.5 * k * s, _gauge_col(0.0) if not boost else Color("#9ae8ff"), true, -1.0, true)
 		var ae := a0 + sweep * ga
 		draw_circle(_p(c + Vector2(cos(ae), sin(ae)) * 46.0 * k), 3.5 * k * s, _gauge_col(ga) if not boost else Color("#9ae8ff"), true, -1.0, true)
@@ -1304,15 +1377,12 @@ func _str_w(font: Font, txt: String, size: float, letter := 0.0) -> float:
 ## the drift pedal's arrow (svg 24x24: M4 17c5 0 8-3 10-9 / M11 7l3.5 1 1-3.5), mirrored on the right pedal
 func _drift_icon(x: float, y: float, size: float, mirror: bool, col: Color) -> void:
 	var k := size / 24.0
-	var curve := _bez(Vector2(4, 17), Vector2(9, 17), Vector2(12, 14), Vector2(14, 8))
-	var head := PackedVector2Array([Vector2(11, 7), Vector2(14.5, 8), Vector2(15.5, 4.5)])
-	for pts in [curve, head]:
-		var out := PackedVector2Array()
-		var sh := PackedVector2Array()
-		for p in pts:
-			var q := Vector2(24.0 - p.x if mirror else p.x, p.y)
-			out.append(_p(Vector2(x, y) + q * k))
-			sh.append(_p(Vector2(x, y) + q * k + Vector2(0, 2)))
+	if _drift_pts.is_empty():
+		_drift_pts = [_bez(Vector2(4, 17), Vector2(9, 17), Vector2(12, 14), Vector2(14, 8)), PackedVector2Array([Vector2(11, 7), Vector2(14.5, 8), Vector2(15.5, 4.5)])]
+	var at := Transform2D(0.0, Vector2(-k if mirror else k, k) * s, 0.0, _p(Vector2(x + (24.0 * k if mirror else 0.0), y)))
+	for pts: PackedVector2Array in _drift_pts:
+		var out := at * pts
+		var sh := Transform2D(0.0, Vector2(0, 2.0 * s)) * out
 		draw_polyline(sh, Color(0, 0, 0, 0.35), 2.6 * k * s, true)
 		draw_polyline(out, col, 2.6 * k * s, true)
 		for e in [0, out.size() - 1]:
