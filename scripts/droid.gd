@@ -60,3 +60,14 @@ static func say(t: String) -> void:
 static func first_res(screen: Vector2i, tier: int) -> float:
 	var px := maxf(1.0, float(screen.x) * float(screen.y))
 	return clampf(snappedf(sqrt((1.7e6 if tier >= 1 else 1.1e6) / px), 0.05), 0.5, 1.0)
+
+
+## Qualcomm's Adreno 825 (the owner's Lenovo Idea Tab Pro Gen 2) scrambles two bands of pixels across the menus and the race's
+## display, where its drawing tiles meet: a fault in the chip's driver, reported to Godot as issue 125943 and not fixed there.
+## Drawing the flat layer with 2x edge smoothing avoids it, so every Adreno gets that: others of the 7 and 8 series are
+## reported with bands too (issue 115217)
+static func steady_2d(vp: Viewport) -> void:
+	var gpu := RenderingServer.get_video_adapter_name()
+	if (on() and gpu.containsn("adreno")) or OS.get_environment("CR_2DMSAA") == "1":
+		vp.msaa_2d = Viewport.MSAA_2X
+	say("graphics chip: %s, 2D smoothing %d" % [gpu, vp.msaa_2d])

@@ -200,6 +200,7 @@ static func phone_defaults() -> Array:
 
 func _ready() -> void:
 	pad_menu_actions()
+	Droid.steady_2d(get_viewport())
 	is_phone = OS.has_feature("mobile") or DisplayServer.is_touchscreen_available() and OS.get_name() in ["iOS", "Android"]
 	quality = int(phone_defaults()[0]) if is_phone else 2
 	process_mode = Node.PROCESS_MODE_ALWAYS
