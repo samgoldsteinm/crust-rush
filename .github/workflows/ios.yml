@@ -90,6 +90,8 @@ jobs:
 
       - name: Import the project
         run: |
+          python3 tools/phone_textures.py
+          sed -i.bak 's/import_s3tc_bptc=true/import_s3tc_bptc=false/' project.godot && rm -f project.godot.bak   # (the PC's kind of packed picture)
           ./Godot.app/Contents/MacOS/Godot --headless --path . --import 2>&1 | tee import.log | tail -30 || true
           if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Compile Error" import.log; then echo "::error::script errors"; exit 1; fi
 

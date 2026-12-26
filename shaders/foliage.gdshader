@@ -30,7 +30,9 @@ void vertex() {
 
 void fragment() {
 	vec4 c = texture(tex, UV);
-	ALPHA = c.a;
+	// (phones: the smaller copies used far away blur the leaves' edges, and the cut would thin the crowns out. The PC's pictures have no
+	// smaller copies: always 0 there)
+	ALPHA = min(1.0, c.a * (1.0 + 0.3 * textureQueryLod(tex, UV).x));
 	ALPHA_SCISSOR_THRESHOLD = cut;
 	ALPHA_ANTIALIASING_EDGE = cut;
 	// both sides of a card use the canopy's outward normal, so a crown reads as one rounded mass

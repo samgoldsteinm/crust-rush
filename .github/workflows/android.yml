@@ -71,6 +71,8 @@ jobs:
         run: |
           mkdir -p ~/.config/godot
           printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME_17_X64" > ~/.config/godot/editor_settings-4.8.tres
+          python3 tools/phone_textures.py
+          sed -i.bak 's/import_s3tc_bptc=true/import_s3tc_bptc=false/' project.godot && rm -f project.godot.bak   # (the PC's kind of packed picture)
           "$RUNNER_TEMP/godot/godot" --headless --path . --import 2>&1 | tee import.log | tail -30 || true
           if grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Compile Error" import.log; then echo "::error::script errors"; exit 1; fi
 

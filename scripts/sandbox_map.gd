@@ -83,7 +83,8 @@ func setup(main_: Node, menu_, sb_, maps_: Array, here_: String, kart_: Kart) ->
 	var wh: Label = menu.label(String(sb.title), menu.f_bold, 14.0, Color("#c2a58c"))
 	wh.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(wh)
-	head.add_child(menu.label("M or Select: close", menu.f_semi, 12.0, Color("#c2a58c")))
+	if not menu.phone_menu():
+		head.add_child(menu.label("M or Select: close", menu.f_semi, 12.0, Color("#c2a58c")))
 	v.add_child(head)
 	# the picture, in the map's own shape, as large as the window allows
 	var vs := get_viewport_rect().size if is_inside_tree() else Vector2(1280, 720)

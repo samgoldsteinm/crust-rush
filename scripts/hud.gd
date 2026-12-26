@@ -349,6 +349,8 @@ func _top_bar() -> Dictionary:
 	if pb_text != "":
 		lap_h += pb_size * 1.2
 		row_w = maxf(row_w, f_bold.get_string_size(pb_text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(pb_size)).x)
+	if race != null and race.mode == "lss":   # ("Next out 23s" is wider than a lap time)
+		row_w = maxf(row_w, f_bold.get_string_size("Next out 88s", HORIZONTAL_ALIGNMENT_LEFT, -1, int(time_size)).x + 6.0)
 	var lap_w := maxf(row_w, 80.0) + 20.0   # (pc111) after the best-time line is measured, so it fits
 	var bar_h := maxf(pos_size * 0.85, lap_h)
 	var tb_x := x0 + pos_w + 12.0
@@ -1414,7 +1416,12 @@ func _draw_pedals(btn: float) -> void:
 
 
 func _str_w(font: Font, txt: String, size: float, letter := 0.0) -> float:
-	return font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(round(size * s))).x / s + letter * txt.length()
+	if letter != 0.0:   # (_text draws spaced letters one by one, a little wider than the word as a whole)
+		var w := 0.0
+		for ch in txt:
+			w += font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, int(round(size * s))).x
+		return w / s + letter * txt.length()
+	return font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, int(round(size * s))).x / s
 
 
 ## the drift pedal's arrow (svg 24x24: M4 17c5 0 8-3 10-9 / M11 7l3.5 1 1-3.5), mirrored on the right pedal

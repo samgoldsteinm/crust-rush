@@ -3029,7 +3029,6 @@ func _sb_back_ask() -> void:
 	var t := menu.label("Your kart will be moved to the nearest part of the track, standing still.", menu.f_med, 17.0, Color("#fff4dc"))
 	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	t.custom_minimum_size = Vector2(380, 0)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
 	var row := menu.hbox(10)
 	var yes := menu.button("Move me", "cta", 19.0, Vector4(14, 12, 14, 12))
@@ -3214,6 +3213,10 @@ var _back_at := -1000
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_RESUMED and Droid.on():
 		Droid.fit_drawing(get_viewport())
+	# leaving for another app in the middle of a race pauses it: coming back, the kart was off again at once. (Not on line: the
+	# others race on)
+	if what == NOTIFICATION_APPLICATION_PAUSED and race != null and state in ["race", "countdown"] and not paused and net_role == "" and web.role == "" and not (gfx != null and gfx.running):
+		_toggle_pause()
 	if what != NOTIFICATION_WM_GO_BACK_REQUEST:
 		return
 	# Godot tells of one press twice (as a key, and as Android's own Back): a race paused and went on again at once
